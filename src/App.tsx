@@ -40,6 +40,13 @@ type PhysicsModel = {
   transientSharpness: number
 }
 
+type StoryScene = {
+  id: string
+  label: string
+  bars: number
+  tone: string
+}
+
 type Suggestion = {
   label: string
   patch: string
@@ -140,6 +147,13 @@ filterPhysics() {
 envelopePhysics() {
   releaseScaling(1.00)
   transientSharpness(0.15)
+}`
+
+const defaultStoryScript = `story("Neon Rooftop Arc") {
+  scene(intro, 8, ember_walk)
+  scene(lift, 8, widening_sky)
+  scene(drop, 16, ignition)
+  scene(breakdown, 8, machine_dream)
 }`
 
 const fallbackScene: Scene = {
@@ -263,6 +277,64 @@ const parsePhysicsScript = (script: string): PhysicsModel => {
   })
 
   return physics
+}
+
+const parseStorySceneArgs = (value: string) => {
+  const parts = value
+    .split(',')
+    .map((part) => normalizeArgument(part).trim())
+    .filter(Boolean)
+
+  const label = parts[0] || 'scene'
+  const bars = clamp(Number(parts[1]) || 8, 1, 64)
+  const tone = parts[2] || label
+
+  return {
+    id: label.toLowerCase().replace(/[^\w]+/g, '_'),
+    label,
+    bars,
+    tone,
+  }
+}
+
+const parseStoryScript = (script: string) => {
+  let title = 'Story Arc'
+  const scenes: StoryScene[] = []
+
+  script.split('\n').forEach((rawLine) => {
+    const line = rawLine.trim()
+    if (!line || line.startsWith('//') || line === '}') {
+      return
+    }
+
+    if (line.endsWith('{')) {
+      const { command, value } = parseCallLine(line.slice(0, -1).trim())
+      if (command === 'story' && value) {
+        title = value
+      }
+      return
+    }
+
+    const { command, value } = parseCallLine(line)
+    if (command === 'story' && value) {
+      title = value
+      return
+    }
+
+    if (command === 'scene') {
+      scenes.push(parseStorySceneArgs(value))
+    }
+  })
+
+  return {
+    title,
+    scenes: scenes.length
+      ? scenes
+      : [
+          { id: 'intro', label: 'intro', bars: 8, tone: 'ember_walk' },
+          { id: 'drop', label: 'drop', bars: 16, tone: 'ignition' },
+        ],
+  }
 }
 
 const parseNamedArgs = (value: string) => {
@@ -693,6 +765,60 @@ const renderDefinitionLine = (rawLine: string, index: number) => {
   )
 }
 
+const renderStoryLine = (rawLine: string, index: number, activeSceneId: string | null) => {
+  const trimmed = rawLine.trim()
+
+  if (!trimmed) {
+    return (
+      <div key={`story-${index}`} className="code-line">
+        <span className="code-faint">{' '}</span>
+      </div>
+    )
+  }
+
+  if (trimmed === '{' || trimmed === '}') {
+    return (
+      <div key={`story-${index}`} className="code-line">
+        <span className="code-punct">{trimmed}</span>
+      </div>
+    )
+  }
+
+  if (trimmed.endsWith('{')) {
+    const { command, value } = parseCallLine(trimmed.slice(0, -1).trim())
+    return (
+      <div key={`story-${index}`} className="code-line">
+        <span className="code-keyword">{command}</span>
+        <span className="code-punct">(</span>
+        <span className="code-string">"{value}"</span>
+        <span className="code-punct">) {'{'}</span>
+      </div>
+    )
+  }
+
+  const { command, value } = parseCallLine(rawLine)
+  if (command === 'scene') {
+    const parsed = parseStorySceneArgs(value)
+    return (
+      <div
+        key={`story-${index}`}
+        className={`code-line story-line ${parsed.id === activeSceneId ? 'active' : ''}`}
+      >
+        <span className="code-keyword">scene</span>
+        <span className="code-punct">(</span>
+        <span className="code-value">{parsed.label}</span>
+        <span className="code-punct">, </span>
+        <span className="code-value">{parsed.bars}</span>
+        <span className="code-punct">, </span>
+        <span className="code-string">{parsed.tone}</span>
+        <span className="code-punct">)</span>
+      </div>
+    )
+  }
+
+  return renderDefinitionLine(rawLine, index)
+}
+
 const FunctionViz = ({
   command,
   scene,
@@ -936,17 +1062,22 @@ const analyzeScene = (scene: Scene): Analysis => {
 function App() {
   const [script, setScript] = useState(defaultScript)
   const [physicsScript, setPhysicsScript] = useState(defaultPhysicsScript)
+  const [storyScript, setStoryScript] = useState(defaultStoryScript)
   const [isPlaying, setIsPlaying] = useState(false)
   const [activeCommand, setActiveCommand] = useState('tempo')
   const [completionIndex, setCompletionIndex] = useState(0)
   const [completionPinned, setCompletionPinned] = useState(false)
   const [currentPatternStep, setCurrentPatternStep] = useState<number | null>(null)
   const [showAdvanced, setShowAdvanced] = useState(false)
+  const [showScore, setShowScore] = useState(false)
+  const [transportBars, setTransportBars] = useState(0)
 
   const visualizerRef = useRef<HTMLCanvasElement | null>(null)
   const editorRef = useRef<HTMLTextAreaElement | null>(null)
   const mirrorRef = useRef<HTMLPreElement | null>(null)
   const editorShellRef = useRef<HTMLDivElement | null>(null)
+  const storyEditorRef = useRef<HTMLTextAreaElement | null>(null)
+  const storyMirrorRef = useRef<HTMLPreElement | null>(null)
   const physicsEditorRef = useRef<HTMLTextAreaElement | null>(null)
   const physicsMirrorRef = useRef<HTMLPreElement | null>(null)
   const synthRef = useRef<Tone.PolySynth | null>(null)
@@ -967,6 +1098,7 @@ function App() {
 
   const scene = useMemo(() => parseScript(script), [script])
   const physics = useMemo(() => parsePhysicsScript(physicsScript), [physicsScript])
+  const story = useMemo(() => parseStoryScript(storyScript), [storyScript])
   const analysis = useMemo(() => analyzeScene(scene), [scene])
   const highlightedCode = useMemo(
     () =>
@@ -979,6 +1111,21 @@ function App() {
     () => physicsScript.split('\n').map((line, index) => renderDefinitionLine(line, index)),
     [physicsScript],
   )
+  const highlightedStory = useMemo(() => {
+    const cumulative: Array<{ id: string; start: number; end: number }> = []
+    let cursor = 0
+    story.scenes.forEach((storyScene) => {
+      cumulative.push({ id: storyScene.id, start: cursor, end: cursor + storyScene.bars })
+      cursor += storyScene.bars
+    })
+    const activeStorySceneId =
+      cumulative.find((entry) => transportBars >= entry.start && transportBars < entry.end)?.id ??
+      story.scenes.at(-1)?.id ??
+      null
+    return storyScript
+      .split('\n')
+      .map((line, index) => renderStoryLine(line, index, activeStorySceneId))
+  }, [story, storyScript, transportBars])
   const sceneRef = useRef(scene)
   const activeInfo = activeCommand ? commandInfo[activeCommand] : null
   const completionContext = useMemo(() => {
@@ -1002,31 +1149,36 @@ function App() {
     return options.filter((option) => option.value.toLowerCase().includes(query))
   }, [completionContext])
   const storyCopy = useMemo(() => {
-    const chapter =
-      analysis.mood === 'euphoric'
-        ? 'Chapter III: ignition'
-        : analysis.mood === 'cinematic'
-          ? 'Chapter II: widening sky'
-          : analysis.mood === 'hypnotic'
-            ? 'Chapter IV: machine dream'
-            : 'Chapter I: ember walk'
+    const totalBars = Math.max(
+      story.scenes.reduce((sum, storyScene) => sum + storyScene.bars, 0),
+      1,
+    )
+    let accumulated = 0
+    let activeScene = story.scenes[0]
+    let localBar = transportBars
 
+    story.scenes.forEach((storyScene) => {
+      if (transportBars >= accumulated && transportBars < accumulated + storyScene.bars) {
+        activeScene = storyScene
+        localBar = transportBars - accumulated
+      }
+      accumulated += storyScene.bars
+    })
+
+    const chapter = `${story.title} · ${activeScene?.label ?? scene.title}`
     const line =
-      analysis.mood === 'euphoric'
+      activeScene?.tone === 'ignition'
         ? 'The room starts to lean forward. Light sharpens. Feet stop hesitating.'
-        : analysis.mood === 'cinematic'
+        : activeScene?.tone === 'widening_sky'
           ? 'The scene opens wider than the room. Air gathers between each phrase.'
-          : analysis.mood === 'hypnotic'
+          : activeScene?.tone === 'machine_dream'
             ? 'Repetition becomes architecture. Small changes feel enormous.'
             : 'The set moves like a thought forming, warm and slightly restless.'
 
-    const prompt =
-      scene.sections.at(-1)
-        ? `Current beat: ${scene.sections.at(-1)}`
-        : `Current beat: ${scene.title}`
+    const prompt = `Scene ${activeScene?.label ?? scene.title} · bar ${localBar + 1} of ${activeScene?.bars ?? 1} · journey ${Math.min(transportBars + 1, totalBars)}/${totalBars}`
 
-    return { chapter, line, prompt }
-  }, [analysis.mood, scene.sections, scene.title])
+    return { chapter, line, prompt, activeScene, totalBars, localBar }
+  }, [scene.title, story, transportBars])
 
   const storyChoices = useMemo<StoryChoice[]>(() => {
     return [
@@ -1104,6 +1256,22 @@ function App() {
   useEffect(() => {
     setCompletionPinned(false)
   }, [activeCommand])
+
+  useEffect(() => {
+    let frame = 0
+
+    const readProgress = () => {
+      if (Tone.Transport.state === 'started') {
+        const beats = (Tone.Transport.seconds * sceneRef.current.tempo) / 60
+        const bars = Math.floor(beats / 4)
+        setTransportBars(bars)
+      }
+      frame = requestAnimationFrame(readProgress)
+    }
+
+    frame = requestAnimationFrame(readProgress)
+    return () => cancelAnimationFrame(frame)
+  }, [])
 
   useEffect(() => {
     return () => {
@@ -1422,6 +1590,15 @@ function App() {
     physicsMirrorRef.current.scrollLeft = physicsEditorRef.current.scrollLeft
   }
 
+  const syncStoryScroll = () => {
+    if (!storyEditorRef.current || !storyMirrorRef.current) {
+      return
+    }
+
+    storyMirrorRef.current.scrollTop = storyEditorRef.current.scrollTop
+    storyMirrorRef.current.scrollLeft = storyEditorRef.current.scrollLeft
+  }
+
   const updateCursorContext = () => {
     const editor = editorRef.current
     if (!editor) {
@@ -1511,132 +1688,199 @@ function App() {
             >
               {showAdvanced ? 'hide physics' : 'advanced physics'}
             </button>
-          </div>
-        </div>
-
-        <div ref={editorShellRef} className="editor-shell">
-          <div className="editor-canvas">
-            <pre ref={mirrorRef} className="code-mirror" aria-hidden="true">
-              {highlightedCode}
-            </pre>
-            <textarea
-              ref={editorRef}
-              className="code-textarea"
-              spellCheck={false}
-              value={script}
-              onFocus={() => {
-                ensurePlayback()
-                updateCursorContext()
-              }}
-              onClick={(event) => {
-                updateCursorContext()
-
-                if (!(event.metaKey || event.ctrlKey)) {
-                  return
-                }
-
-                const nextCommand = getActiveCommandAtCursor(
-                  event.currentTarget.value,
-                  event.currentTarget.selectionStart,
-                )
-
-                if (jumpToPhysicsDefinition(nextCommand)) {
-                  event.preventDefault()
-                }
-              }}
-              onKeyUp={updateCursorContext}
-              onKeyDown={(event) => {
-                if (!completionOptions.length) {
-                  return
-                }
-
-                if (event.key === 'ArrowDown') {
-                  event.preventDefault()
-                  setCompletionIndex((current) =>
-                    Math.min(current + 1, completionOptions.length - 1),
-                  )
-                }
-
-                if (event.key === 'ArrowUp') {
-                  event.preventDefault()
-                  setCompletionIndex((current) => Math.max(current - 1, 0))
-                }
-
-                if (event.key === 'Tab' || event.key === 'Enter') {
-                  event.preventDefault()
-                  applyCompletion(completionOptions[completionIndex].value)
-                }
-
-                if (event.key === 'Escape') {
-                  event.preventDefault()
-                  setCompletionIndex(0)
-                }
-              }}
-              onScroll={syncEditorScroll}
-              onChange={(event) => {
-                setScript(event.target.value)
-                setActiveCommand(
-                  getActiveCommandAtCursor(event.target.value, event.target.selectionStart),
-                )
-              }}
-            />
-          </div>
-          {activeInfo?.options?.length ? (
             <button
-              className="inline-dropdown-trigger"
-              aria-label={`Show ${activeCommand} options`}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => {
-                setCompletionPinned((current) => !current)
-                editorRef.current?.focus()
-              }}
+              className={`advanced-toggle ${showScore ? 'active' : ''}`}
+              onClick={() => setShowScore((current) => !current)}
             >
-              ▾
+              {showScore ? 'collapse score' : 'open score'}
             </button>
-          ) : null}
-          {activeCommand ? (
-            <FunctionViz command={activeCommand} scene={scene} physics={physics} />
-          ) : null}
+          </div>
         </div>
-        {showCompletionMenu ? (
-          <div className="completion-panel">
-            {completionOptions.map((option, index) => (
-              <button
-                key={`${completionContext?.command ?? 'completion'}-${option.value}`}
-                className={`completion-item ${index === completionIndex ? 'active' : ''}`}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => applyCompletion(option.value)}
-              >
-                <strong>{option.value}</strong>
-                <span>{option.description}</span>
-              </button>
-            ))}
-          </div>
-        ) : null}
-        {activeInfo ? (
-          <div className="line-help editor-help">
-            <p className="line-summary">
-              {activeCommand}
-              {'()'}: {activeInfo.summary}
-            </p>
-            <p className="line-effect">{activeInfo.effect}</p>
-            {activeInfo.options?.length ? (
-              <p className="line-options">try: {summarizeOptions(activeCommand)}</p>
-            ) : null}
-            {physicsCommandTargets[activeCommand] ? (
-              <p className="line-options">Cmd+Click to jump into {physicsCommandTargets[activeCommand]}().</p>
-            ) : null}
-          </div>
-        ) : null}
 
-        <div className="pattern-ribbon" aria-hidden="true">
-          {scene.pattern.map((step, index) => (
-            <span
-              key={`${step ?? 'rest'}-${index}`}
-              className={step ? 'step-on' : 'step-off'}
-            />
-          ))}
-        </div>
+        <section className={`text-box ${showScore ? 'expanded' : 'collapsed'}`}>
+          <div className="box-head">
+            <p>{`score("${scene.title}")`}</p>
+            <span>running live</span>
+          </div>
+          {showScore ? (
+            <>
+              <div ref={editorShellRef} className="editor-shell">
+                <div className="editor-canvas">
+                  <pre ref={mirrorRef} className="code-mirror" aria-hidden="true">
+                    {highlightedCode}
+                  </pre>
+                  <textarea
+                    ref={editorRef}
+                    className="code-textarea"
+                    spellCheck={false}
+                    value={script}
+                    onFocus={() => {
+                      ensurePlayback()
+                      updateCursorContext()
+                    }}
+                    onClick={(event) => {
+                      updateCursorContext()
+
+                      if (!(event.metaKey || event.ctrlKey)) {
+                        return
+                      }
+
+                      const nextCommand = getActiveCommandAtCursor(
+                        event.currentTarget.value,
+                        event.currentTarget.selectionStart,
+                      )
+
+                      if (jumpToPhysicsDefinition(nextCommand)) {
+                        event.preventDefault()
+                      }
+                    }}
+                    onKeyUp={updateCursorContext}
+                    onKeyDown={(event) => {
+                      if (!completionOptions.length) {
+                        return
+                      }
+
+                      if (event.key === 'ArrowDown') {
+                        event.preventDefault()
+                        setCompletionIndex((current) =>
+                          Math.min(current + 1, completionOptions.length - 1),
+                        )
+                      }
+
+                      if (event.key === 'ArrowUp') {
+                        event.preventDefault()
+                        setCompletionIndex((current) => Math.max(current - 1, 0))
+                      }
+
+                      if (event.key === 'Tab' || event.key === 'Enter') {
+                        event.preventDefault()
+                        applyCompletion(completionOptions[completionIndex].value)
+                      }
+
+                      if (event.key === 'Escape') {
+                        event.preventDefault()
+                        setCompletionIndex(0)
+                      }
+                    }}
+                    onScroll={syncEditorScroll}
+                    onChange={(event) => {
+                      setScript(event.target.value)
+                      setActiveCommand(
+                        getActiveCommandAtCursor(event.target.value, event.target.selectionStart),
+                      )
+                    }}
+                  />
+                </div>
+                {activeInfo?.options?.length ? (
+                  <button
+                    className="inline-dropdown-trigger"
+                    aria-label={`Show ${activeCommand} options`}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => {
+                      setCompletionPinned((current) => !current)
+                      editorRef.current?.focus()
+                    }}
+                  >
+                    ▾
+                  </button>
+                ) : null}
+                {activeCommand ? (
+                  <FunctionViz command={activeCommand} scene={scene} physics={physics} />
+                ) : null}
+              </div>
+              {showCompletionMenu ? (
+                <div className="completion-panel">
+                  {completionOptions.map((option, index) => (
+                    <button
+                      key={`${completionContext?.command ?? 'completion'}-${option.value}`}
+                      className={`completion-item ${index === completionIndex ? 'active' : ''}`}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => applyCompletion(option.value)}
+                    >
+                      <strong>{option.value}</strong>
+                      <span>{option.description}</span>
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              {activeInfo ? (
+                <div className="line-help editor-help">
+                  <p className="line-summary">
+                    {activeCommand}
+                    {'()'}: {activeInfo.summary}
+                  </p>
+                  <p className="line-effect">{activeInfo.effect}</p>
+                  {activeInfo.options?.length ? (
+                    <p className="line-options">try: {summarizeOptions(activeCommand)}</p>
+                  ) : null}
+                  {physicsCommandTargets[activeCommand] ? (
+                    <p className="line-options">
+                      Cmd+Click to jump into {physicsCommandTargets[activeCommand]}().
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+
+              <div className="pattern-ribbon" aria-hidden="true">
+                {scene.pattern.map((step, index) => (
+                  <span
+                    key={`${step ?? 'rest'}-${index}`}
+                    className={step ? 'step-on' : 'step-off'}
+                  />
+                ))}
+              </div>
+            </>
+          ) : (
+            <div className="collapsed-summary">
+              <span>{scene.tempo} bpm</span>
+              <span>{scene.synth}</span>
+              <span>pattern running</span>
+            </div>
+          )}
+        </section>
+
+        <section className="text-box story-box">
+          <div className="box-head">
+            <p>{`story("${story.title}")`}</p>
+            <span>{storyCopy.prompt}</span>
+          </div>
+          <div className="editor-shell story-shell">
+            <div className="editor-canvas story-canvas">
+              <pre ref={storyMirrorRef} className="code-mirror" aria-hidden="true">
+                {highlightedStory}
+              </pre>
+              <textarea
+                ref={storyEditorRef}
+                className="code-textarea"
+                spellCheck={false}
+                value={storyScript}
+                onFocus={ensurePlayback}
+                onScroll={syncStoryScroll}
+                onChange={(event) => setStoryScript(event.target.value)}
+              />
+            </div>
+          </div>
+          <div className="story-progress" aria-hidden="true">
+            {story.scenes.map((storyScene) => {
+              const start = story.scenes
+                .slice(0, story.scenes.indexOf(storyScene))
+                .reduce((sum, item) => sum + item.bars, 0)
+              const end = start + storyScene.bars
+              const active = transportBars >= start && transportBars < end
+              const passed = transportBars >= end
+              return (
+                <span
+                  key={storyScene.id}
+                  className={`story-progress-step ${active ? 'active' : ''} ${passed ? 'passed' : ''}`}
+                  style={{ flexGrow: storyScene.bars }}
+                >
+                  <strong>{storyScene.label}</strong>
+                  <em>{storyScene.bars} bars</em>
+                </span>
+              )
+            })}
+          </div>
+        </section>
 
         {showAdvanced ? (
           <section className="advanced-panel">
@@ -1679,10 +1923,29 @@ function App() {
         <article className="panel scene-panel">
           <canvas ref={visualizerRef} className="visualizer" />
           <div className="story-hud">
-            <div className="story-copy">
+          <div className="story-copy">
               <span className="story-chapter">{storyCopy.chapter}</span>
               <h2>{storyCopy.line}</h2>
               <p>{storyCopy.prompt}</p>
+            </div>
+            <div className="story-rail" aria-hidden="true">
+              {story.scenes.map((storyScene) => {
+                const start = story.scenes
+                  .slice(0, story.scenes.indexOf(storyScene))
+                  .reduce((sum, item) => sum + item.bars, 0)
+                const end = start + storyScene.bars
+                const active = transportBars >= start && transportBars < end
+                const passed = transportBars >= end
+                return (
+                  <span
+                    key={`overlay-${storyScene.id}`}
+                    className={`story-rail-step ${active ? 'active' : ''} ${passed ? 'passed' : ''}`}
+                    style={{ flexGrow: storyScene.bars }}
+                  >
+                    {storyScene.label}
+                  </span>
+                )
+              })}
             </div>
 
             <div className="story-choices">
