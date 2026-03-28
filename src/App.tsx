@@ -46,11 +46,32 @@ type StoryScene = {
   label: string
   bars: number
   tone: string
+  layer: string
 }
+
+type LayerPatch = Partial<
+  Pick<
+    Scene,
+    | 'notes'
+    | 'synth'
+    | 'synthMorph'
+    | 'synthBend'
+    | 'pattern'
+    | 'filter'
+    | 'release'
+    | 'crossfader'
+    | 'deckA'
+    | 'deckB'
+    | 'visuals'
+  >
+>
+
+type LayerPatchMap = Record<string, LayerPatch>
 
 type ProjectModel = {
   scoreName: string
   scene: Scene
+  layers: LayerPatchMap
   story: {
     title: string
     scenes: StoryScene[]
@@ -151,13 +172,67 @@ const defaultScript = `score(neon_rooftop) {
 
 story("Neon Rooftop Arc") {
   use(neon_rooftop)
-  scene(intro, 8, ember_walk)
-  scene(verse_a, 8, pulse_gather)
-  scene(pre_chorus, 8, widening_sky)
-  scene(chorus, 16, ignition)
-  scene(verse_b, 8, pulse_gather)
-  scene(breakdown, 8, machine_dream)
-  scene(final_chorus, 16, horizon_bloom)
+  scene(intro, layer:intro_bed, bars:8, tone:ember_walk)
+  scene(verse_a, layer:verse_drive, bars:8, tone:pulse_gather)
+  scene(pre_chorus, layer:pre_chorus_lift, bars:8, tone:widening_sky)
+  scene(chorus, layer:chorus_open, bars:16, tone:ignition)
+  scene(verse_b, layer:verse_drive_b, bars:8, tone:pulse_gather)
+  scene(breakdown, layer:breakdown_air, bars:8, tone:machine_dream)
+  scene(final_chorus, layer:final_horizon, bars:16, tone:horizon_bloom)
+}
+
+layer(intro_bed) {
+  filter(720)
+  release(0.22)
+  mix(20)
+  pattern("A3 - - E4 - - C5 -")
+  visuals(prism bloom mist haze)
+}
+
+layer(verse_drive) {
+  filter(1020)
+  mix(34)
+  pattern("A3 - C4 E4 G4 - E4 C5 E4")
+}
+
+layer(pre_chorus_lift) {
+  filter(1320)
+  release(0.36)
+  synth(sawtooth, morph:0.56, bend:0.08)
+  visuals(prism bloom mist tunnel)
+}
+
+layer(chorus_open) {
+  filter(1560)
+  release(0.46)
+  synth(sawtooth, morph:0.72, bend:0.02)
+  mix(56)
+  pattern("A3 E4 C4 E4 G4 E4 C5 E4")
+  visuals(prism bloom mist laser)
+}
+
+layer(verse_drive_b) {
+  filter(1100)
+  mix(38)
+  pattern("C4 - E4 G4 A4 - E4 C5 E4")
+}
+
+layer(breakdown_air) {
+  filter(620)
+  release(0.62)
+  synth(triangle, morph:0.24, bend:-0.05)
+  mix(72)
+  pattern("A3 - - - G4 - - -")
+  visuals(prism mist)
+}
+
+layer(final_horizon) {
+  filter(1680)
+  release(0.58)
+  synth(sawtooth, morph:0.84, bend:-0.04)
+  mix(64)
+  pattern("A4 E4 C5 E4 G4 E4 C5 E5")
+  visuals(prism bloom mist laser tunnel)
 }`
 
 const defaultPhysicsScript = `synthPhysics() {
@@ -305,16 +380,72 @@ const parseStorySceneArgs = (value: string) => {
     .map((part) => normalizeArgument(part).trim())
     .filter(Boolean)
 
+  const named = parseNamedArgs(parts.slice(1).join(','))
   const label = parts[0] || 'scene'
-  const bars = clamp(Number(parts[1]) || 8, 1, 64)
-  const tone = parts[2] || label
+  const bars = clamp(Number(named.bars || parts[1]) || 8, 1, 64)
+  const tone = named.tone || parts[2] || label
+  const layer = named.layer || `${label}_layer`
 
   return {
     id: label.toLowerCase().replace(/[^\w]+/g, '_'),
     label,
     bars,
     tone,
+    layer,
   }
+}
+
+const parseLayerPatch = (script: string): LayerPatch => {
+  const patch: LayerPatch = {}
+
+  script.split('\n').forEach((rawLine) => {
+    const line = rawLine.trim()
+    if (!line || line.startsWith('//')) {
+      return
+    }
+
+    const { command, value: rest } = parseCallLine(line)
+    switch (command) {
+      case 'notes':
+        patch.notes = rest
+        break
+      case 'synth': {
+        const synthArgs = parseSynthArgs(rest)
+        patch.synth = synthArgs.waveform
+        patch.synthMorph = synthArgs.morph
+        patch.synthBend = synthArgs.bend
+        break
+      }
+      case 'pattern':
+        patch.pattern = rest
+          .split(/\s+/)
+          .map((token) => (token === '-' ? null : token))
+          .slice(0, 16)
+        break
+      case 'filter':
+        patch.filter = clamp(Number(rest) || fallbackScene.filter, 180, 2400)
+        break
+      case 'release':
+        patch.release = clamp(Number(rest) || fallbackScene.release, 0.08, 1.8)
+        break
+      case 'mix':
+        patch.crossfader = clamp(Number(rest) || fallbackScene.crossfader, 0, 100)
+        break
+      case 'deckA':
+        patch.deckA = parseTrackValue(rest, fallbackScene.deckA)
+        break
+      case 'deckB':
+        patch.deckB = parseTrackValue(rest, fallbackScene.deckB)
+        break
+      case 'visuals':
+        patch.visuals = rest
+        break
+      default:
+        break
+    }
+  })
+
+  return patch
 }
 
 const extractBlock = (script: string, headerPattern: RegExp) => {
@@ -363,6 +494,7 @@ const parseProjectScript = (script: string): ProjectModel => {
 
   const parsedScene = parseScript(scoreBlock?.body ?? script)
   const scenes: StoryScene[] = []
+  const layers: LayerPatchMap = {}
   let scoreName = normalizeArgument(scoreHeader?.value ?? parsedScene.title).trim() || 'main_score'
 
   storyBlock?.body.split('\n').forEach((rawLine) => {
@@ -380,16 +512,30 @@ const parseProjectScript = (script: string): ProjectModel => {
     }
   })
 
+  script.split('\n').forEach((rawLine) => {
+    const trimmed = rawLine.trim()
+    if (!trimmed.startsWith('layer(') || !trimmed.endsWith('{')) {
+      return
+    }
+
+    const header = parseCallLine(trimmed.slice(0, -1).trim())
+    const block = extractBlock(script, new RegExp(`^layer\\(${header.value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\)`))
+    if (block) {
+      layers[header.value] = parseLayerPatch(block.body)
+    }
+  })
+
   return {
     scoreName,
     scene: parsedScene,
+    layers,
     story: {
       title: storyHeader?.value || 'Story Arc',
       scenes: scenes.length
         ? scenes
         : [
-            { id: 'intro', label: 'intro', bars: 8, tone: 'ember_walk' },
-            { id: 'drop', label: 'drop', bars: 16, tone: 'ignition' },
+            { id: 'intro', label: 'intro', bars: 8, tone: 'ember_walk', layer: 'intro_bed' },
+            { id: 'drop', label: 'drop', bars: 16, tone: 'ignition', layer: 'chorus_open' },
           ],
     },
   }
@@ -409,7 +555,7 @@ const getActiveStoryState = (story: ProjectModel['story'], transportBars: number
   const timeline = getStoryTimeline(story)
   const activeScene = timeline.find((entry) => transportBars >= entry.start && transportBars < entry.end)
     ?? timeline.at(-1)
-    ?? { id: 'intro', label: 'intro', bars: 8, tone: 'ember_walk', start: 0, end: 8 }
+    ?? { id: 'intro', label: 'intro', bars: 8, tone: 'ember_walk', layer: 'intro_bed', start: 0, end: 8 }
   const totalBars = Math.max(timeline.at(-1)?.end ?? activeScene.end, 1)
   const localBar = clamp(transportBars - activeScene.start, 0, Math.max(activeScene.bars - 1, 0))
   const sceneProgress = activeScene.bars > 1 ? localBar / (activeScene.bars - 1) : 1
@@ -444,6 +590,7 @@ const liftPattern = (pattern: Array<string | null>, amount: number) =>
 const deriveSceneForStory = (
   baseScene: Scene,
   activeScene: StoryScene & { start: number; end: number },
+  layers: LayerPatchMap,
   sceneProgress: number,
 ) => {
   const nextScene: Scene = {
@@ -452,50 +599,38 @@ const deriveSceneForStory = (
     sections: [...baseScene.sections],
   }
 
-  const label = activeScene.label.toLowerCase()
-  const tone = activeScene.tone.toLowerCase()
-
-  if (label.includes('intro')) {
-    nextScene.filter = clamp(baseScene.filter * 0.78, 180, 2400)
-    nextScene.release = clamp(baseScene.release * 0.9, 0.08, 1.8)
-    nextScene.crossfader = 22
-    nextScene.pattern = baseScene.pattern.map((step, index) => (index % 2 === 0 ? step : null))
-    nextScene.visuals = `${baseScene.visuals} haze`
-  } else if (label.includes('verse')) {
-    nextScene.filter = clamp(baseScene.filter + sceneProgress * 120, 180, 2400)
-    nextScene.crossfader = 34
-    nextScene.pattern = rotatePattern(baseScene.pattern, label.includes('b') ? 1 : 0)
-  } else if (label.includes('pre')) {
-    nextScene.filter = clamp(baseScene.filter + 260 + sceneProgress * 140, 180, 2400)
-    nextScene.release = clamp(baseScene.release + 0.08, 0.08, 1.8)
-    nextScene.synthMorph = clamp(baseScene.synthMorph + 0.14, 0, 1)
-    nextScene.crossfader = 48
-    nextScene.visuals = `${baseScene.visuals} tunnel`
-  } else if (label.includes('chorus')) {
-    nextScene.filter = clamp(baseScene.filter + 520, 180, 2400)
-    nextScene.release = clamp(baseScene.release + 0.18, 0.08, 1.8)
-    nextScene.synthMorph = clamp(baseScene.synthMorph + 0.24, 0, 1)
-    nextScene.synthBend = clamp(baseScene.synthBend - 0.08, -1, 1)
-    nextScene.crossfader = tone.includes('horizon') ? 62 : 56
-    nextScene.pattern = liftPattern(
-      baseScene.pattern.map((step, index) => (step ?? (index % 4 === 1 ? 'E4' : null))),
-      tone.includes('horizon') ? 1 : 0,
-    )
-    nextScene.visuals = `${baseScene.visuals} laser`
-  } else if (label.includes('breakdown') || tone.includes('machine')) {
-    nextScene.filter = clamp(baseScene.filter * 0.66, 180, 2400)
-    nextScene.release = clamp(baseScene.release + 0.22, 0.08, 1.8)
-    nextScene.crossfader = 72
-    nextScene.pattern = baseScene.pattern.map((step, index) => (index % 3 === 0 ? step : null))
-    nextScene.synth = 'triangle'
-    nextScene.visuals = `${baseScene.visuals} mist`
+  const layerPatch = layers[activeScene.layer]
+  if (layerPatch) {
+    if (layerPatch.notes) nextScene.notes = layerPatch.notes
+    if (layerPatch.synth) nextScene.synth = layerPatch.synth
+    if (typeof layerPatch.synthMorph === 'number') nextScene.synthMorph = layerPatch.synthMorph
+    if (typeof layerPatch.synthBend === 'number') nextScene.synthBend = layerPatch.synthBend
+    if (layerPatch.pattern) nextScene.pattern = [...layerPatch.pattern]
+    if (typeof layerPatch.filter === 'number') nextScene.filter = layerPatch.filter
+    if (typeof layerPatch.release === 'number') nextScene.release = layerPatch.release
+    if (typeof layerPatch.crossfader === 'number') nextScene.crossfader = layerPatch.crossfader
+    if (layerPatch.deckA) nextScene.deckA = layerPatch.deckA
+    if (layerPatch.deckB) nextScene.deckB = layerPatch.deckB
+    if (layerPatch.visuals) nextScene.visuals = layerPatch.visuals
   }
 
-  nextScene.notes = `${baseScene.notes} Now in ${activeScene.label}.`
+  if (activeScene.label.toLowerCase().includes('verse_b')) {
+    nextScene.pattern = rotatePattern(nextScene.pattern, 1)
+  }
+
+  if (activeScene.label.toLowerCase().includes('chorus')) {
+    nextScene.filter = clamp(nextScene.filter + sceneProgress * 120, 180, 2400)
+  }
+
+  if (activeScene.label.toLowerCase().includes('final')) {
+    nextScene.pattern = liftPattern(nextScene.pattern, 1)
+  }
+
+  nextScene.notes = `${baseScene.notes} Now in ${activeScene.label}, using ${activeScene.layer}.`
   return nextScene
 }
 
-const parseNamedArgs = (value: string) => {
+function parseNamedArgs(value: string) {
   return value
     .split(',')
     .map((part) => part.trim())
@@ -873,6 +1008,31 @@ const insertEditorText = (
   const nextValue = value.slice(0, selectionStart) + insertion + value.slice(selectionEnd)
   const nextCursor = selectionStart + insertion.length
   return { nextValue, nextCursor }
+}
+
+const formatMusicScript = (source: string) => {
+  let depth = 0
+  return source
+    .split('\n')
+    .map((line) => {
+      const trimmed = line.trim()
+      if (!trimmed) {
+        return ''
+      }
+
+      if (trimmed === '}') {
+        depth = Math.max(depth - 1, 0)
+      }
+
+      const formatted = `${'  '.repeat(depth)}${trimmed}`
+
+      if (trimmed.endsWith('{')) {
+        depth += 1
+      }
+
+      return formatted
+    })
+    .join('\n')
 }
 
 const renderCodeLine = (
@@ -1300,8 +1460,8 @@ function App() {
   const story = project.story
   const storyState = useMemo(() => getActiveStoryState(story, transportBars), [story, transportBars])
   const scene = useMemo(
-    () => deriveSceneForStory(baseScene, storyState.activeScene, storyState.sceneProgress),
-    [baseScene, storyState],
+    () => deriveSceneForStory(baseScene, storyState.activeScene, project.layers, storyState.sceneProgress),
+    [baseScene, project.layers, storyState],
   )
   const analysis = useMemo(() => analyzeScene(scene), [scene])
   const matchingBraces = useMemo(() => findBracePair(script, cursorPosition), [cursorPosition, script])
@@ -1895,6 +2055,29 @@ function App() {
       return true
     }
 
+    if (event.key === '}') {
+      const beforeCursor = value.slice(0, selectionStart)
+      const lineStart = beforeCursor.lastIndexOf('\n') + 1
+      const currentLine = value.slice(lineStart, selectionStart)
+      if (/^\s*$/.test(currentLine)) {
+        const dedented = currentLine.length >= 2 ? currentLine.slice(0, -2) : ''
+        event.preventDefault()
+        const nextValue =
+          value.slice(0, lineStart) +
+          dedented +
+          '}' +
+          value.slice(selectionEnd)
+        const nextCursor = lineStart + dedented.length + 1
+        setValue(nextValue)
+        requestAnimationFrame(() => {
+          editor.focus()
+          editor.setSelectionRange(nextCursor, nextCursor)
+          setCursorPosition(nextCursor)
+        })
+        return true
+      }
+    }
+
     if (event.key === 'Enter') {
       const beforeCursor = value.slice(0, selectionStart)
       const lineStart = beforeCursor.lastIndexOf('\n') + 1
@@ -1982,6 +2165,12 @@ function App() {
                 onFocus={() => {
                   ensurePlayback()
                   updateCursorContext()
+                }}
+                onBlur={(event) => {
+                  const formatted = formatMusicScript(event.target.value)
+                  if (formatted !== event.target.value) {
+                    setScript(formatted)
+                  }
                 }}
                 onClick={(event) => {
                   setCursorPosition(event.currentTarget.selectionStart)
@@ -2156,6 +2345,12 @@ function App() {
                   spellCheck={false}
                   value={physicsScript}
                   onFocus={ensurePlayback}
+                  onBlur={(event) => {
+                    const formatted = formatMusicScript(event.target.value)
+                    if (formatted !== event.target.value) {
+                      setPhysicsScript(formatted)
+                    }
+                  }}
                   onScroll={syncPhysicsScroll}
                   onKeyDown={(event) => {
                     handleStructuredEditorKeys(event, physicsScript, setPhysicsScript)
