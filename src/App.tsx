@@ -62,6 +62,12 @@ type CommandInfo = {
   options?: CommandOption[]
 }
 
+type StoryChoice = {
+  label: string
+  hint: string
+  action: () => void
+}
+
 const demoTracks: Record<string, Track> = {
   midnight: {
     id: 'midnight',
@@ -344,6 +350,19 @@ const summarizeOptions = (command: string) => {
     .join('  ')
 }
 
+const replaceOrAppendCall = (source: string, command: string, value: string) => {
+  const needsQuotes = quotedCommands.has(command)
+  const renderedValue = needsQuotes ? `"${value}"` : value
+  const replacement = `${command}(${renderedValue})`
+  const matcher = new RegExp(`^\\s*${command}\\((.*)\\)\\s*$`, 'm')
+
+  if (matcher.test(source)) {
+    return source.replace(matcher, replacement)
+  }
+
+  return `${source.trimEnd()}\n${replacement}`
+}
+
 const quotedCommands = new Set(['title', 'notes', 'pattern'])
 
 const getActiveCommandAtCursor = (source: string, cursor: number) => {
@@ -557,6 +576,70 @@ function App() {
   )
   const sceneRef = useRef(scene)
   const activeInfo = activeCommand ? commandInfo[activeCommand] : null
+  const storyCopy = useMemo(() => {
+    const chapter =
+      analysis.mood === 'euphoric'
+        ? 'Chapter III: ignition'
+        : analysis.mood === 'cinematic'
+          ? 'Chapter II: widening sky'
+          : analysis.mood === 'hypnotic'
+            ? 'Chapter IV: machine dream'
+            : 'Chapter I: ember walk'
+
+    const line =
+      analysis.mood === 'euphoric'
+        ? 'The room starts to lean forward. Light sharpens. Feet stop hesitating.'
+        : analysis.mood === 'cinematic'
+          ? 'The scene opens wider than the room. Air gathers between each phrase.'
+          : analysis.mood === 'hypnotic'
+            ? 'Repetition becomes architecture. Small changes feel enormous.'
+            : 'The set moves like a thought forming, warm and slightly restless.'
+
+    const prompt =
+      scene.sections.at(-1)
+        ? `Current beat: ${scene.sections.at(-1)}`
+        : `Current beat: ${scene.title}`
+
+    return { chapter, line, prompt }
+  }, [analysis.mood, scene.sections, scene.title])
+
+  const storyChoices = useMemo<StoryChoice[]>(() => {
+    return [
+      {
+        label: 'Raise the stakes',
+        hint: 'More drive, brighter scene, harder lift.',
+        action: () => {
+          setScript((current) =>
+            replaceOrAppendCall(
+              replaceOrAppendCall(current, 'tempo', String(clamp(scene.tempo + 6, 60, 180))),
+              'visuals',
+              'prism laser',
+            ),
+          )
+        },
+      },
+      {
+        label: 'Open the horizon',
+        hint: 'Longer tail, softer air, more cinematic room.',
+        action: () => {
+          setScript((current) =>
+            replaceOrAppendCall(
+              replaceOrAppendCall(current, 'release', String(clamp(scene.release + 0.18, 0.08, 1.8))),
+              'synth',
+              'triangle',
+            ),
+          )
+        },
+      },
+      {
+        label: 'Change the path',
+        hint: 'Introduce a new section and shift the story beat.',
+        action: () => {
+          setScript((current) => `${current.trimEnd()}\nsection(turning_point)`)
+        },
+      },
+    ]
+  }, [scene.release, scene.tempo])
 
   useEffect(() => {
     sceneRef.current = scene
@@ -878,6 +961,26 @@ function App() {
       <section className="preview-panel">
         <article className="panel scene-panel">
           <canvas ref={visualizerRef} className="visualizer" />
+          <div className="story-hud">
+            <div className="story-copy">
+              <span className="story-chapter">{storyCopy.chapter}</span>
+              <h2>{storyCopy.line}</h2>
+              <p>{storyCopy.prompt}</p>
+            </div>
+
+            <div className="story-choices">
+              {storyChoices.map((choice) => (
+                <button
+                  key={choice.label}
+                  className="story-choice"
+                  onClick={choice.action}
+                >
+                  <strong>{choice.label}</strong>
+                  <span>{choice.hint}</span>
+                </button>
+              ))}
+            </div>
+          </div>
         </article>
       </section>
     </main>
