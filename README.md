@@ -1,73 +1,63 @@
-# React + TypeScript + Vite
+# OpenMusic
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+OpenMusic is a text-first music workstation prototype and language playground. The current app is a React + TypeScript + Tone.js prototype, and the repo is now being split around a stable language/compiler boundary so it can evolve into an OpenSCAD-like language for music.
 
-Currently, two official plugins are available:
+## Current Syntax
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+The current behavior-preserving DSL is centered around:
 
-## React Compiler
+- `score(...)`
+- `story(...)`
+- `layer(...)`
+- `synthPhysics()`
+- `filterPhysics()`
+- `envelopePhysics()`
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Example:
 
-## Expanding the ESLint configuration
+```txt
+score(neon_rooftop) {
+  tempo(124)
+  synth(sawtooth, morph:0.41, bend:0.14)
+  pattern("A3 - C4 E4 G4 - E4 C5 E4")
+}
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+story("Neon Rooftop Arc") {
+  use(neon_rooftop)
+  scene(intro, layer:intro_bed, bars:8, tone:ember_walk)
+}
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+## Target Syntax Direction
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+The target OpenMusic v0.1 direction is a more explicit model built around:
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-```
+- `project`
+- `physics`
+- `bus`
+- `instrument`
+- `pattern`
+- `track`
+- `section`
+- `story`
+- `scene`
+- `mutate`
+
+See [docs/OpenMusic-v0.1-spec.md](/Users/dclaze/Development/music-maker/docs/OpenMusic-v0.1-spec.md).
+
+## Why The Architecture Is Splitting Now
+
+The original prototype kept parsing, compile/derivation logic, editor helpers, and playback concerns tangled inside `src/App.tsx`. That made it hard to:
+
+- preserve behavior while evolving the language
+- test the language/compiler separately from React
+- prepare for additive concurrency and richer signal graphs
+
+The repo now has a dedicated `src/lang` compiler boundary so the current DSL can remain stable while the language grows toward OpenMusic v0.1.
+
+## Docs
+
+- [docs/architecture-current.md](/Users/dclaze/Development/music-maker/docs/architecture-current.md)
+- [docs/architecture-target.md](/Users/dclaze/Development/music-maker/docs/architecture-target.md)
+- [docs/migration-plan-v0.1.md](/Users/dclaze/Development/music-maker/docs/migration-plan-v0.1.md)
+- [docs/OpenMusic-v0.1-spec.md](/Users/dclaze/Development/music-maker/docs/OpenMusic-v0.1-spec.md)

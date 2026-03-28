@@ -1,89 +1,52 @@
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as Tone from 'tone'
+import { buildCustomPartials, buildSynthCall } from './audio/signal'
+import {
+  commandInfo,
+  findBracePair,
+  formatMusicScript,
+  getActiveCommandAtCursor,
+  getCollapsedHiddenLines,
+  getCompletionContextAtCursor,
+  getFoldBlocks,
+  getLineAtCursor,
+  getLineIndexAtCursor,
+  getLineIndent,
+  getLineUsage,
+  insertEditorText,
+  knownCommands,
+  physicsCommandTargets,
+  quotedCommands,
+  replaceCallAtCursor,
+  summarizeOptions,
+} from './editor/model'
+import {
+  compileLegacyPhysicsAst,
+  compileLegacyProjectAst,
+  deriveSceneForStory,
+  getActiveStoryState,
+} from './lang/compile'
+import {
+  parseCallLine,
+  parseLegacyPhysicsAst,
+  parseLegacyProjectAst,
+  parseStorySceneArgs,
+  normalizeArgument,
+} from './lang/parser'
+import {
+  clamp,
+  defaultPhysicsScript,
+  defaultScript,
+  type DeckId,
+  fallbackScene,
+  INDENT_UNIT,
+  type PhysicsModel,
+  type Scene,
+} from './lang/runtime'
 import './App.css'
 
-type DeckId = 'A' | 'B'
-type Waveform = 'sine' | 'square' | 'triangle' | 'sawtooth'
 type Mood = 'euphoric' | 'hypnotic' | 'cinematic' | 'warm'
-
-type Track = {
-  id: string
-  title: string
-  artist: string
-  src: string
-}
-
-type Scene = {
-  title: string
-  notes: string
-  tempo: number
-  synth: Waveform
-  synthMorph: number
-  synthBend: number
-  pattern: Array<string | null>
-  filter: number
-  release: number
-  crossfader: number
-  deckA: Track
-  deckB: Track
-  visuals: string
-  sections: string[]
-}
-
-type PhysicsModel = {
-  harmonicTilt: number
-  bendResponse: number
-  oddEvenBias: number
-  cutoffTracking: number
-  brightnessComp: number
-  releaseScaling: number
-  transientSharpness: number
-}
-
-type StoryScene = {
-  id: string
-  label: string
-  bars: number
-  tone: string
-  layer: string
-}
-
-type LayerPatch = Partial<
-  Pick<
-    Scene,
-    | 'notes'
-    | 'synth'
-    | 'synthMorph'
-    | 'synthBend'
-    | 'pattern'
-    | 'filter'
-    | 'release'
-    | 'crossfader'
-    | 'deckA'
-    | 'deckB'
-    | 'visuals'
-  >
->
-
-type LayerPatchMap = Record<string, LayerPatch>
-
-type ProjectModel = {
-  scoreName: string
-  scene: Scene
-  layers: LayerPatchMap
-  story: {
-    title: string
-    scenes: StoryScene[]
-  }
-}
-
-type FoldBlock = {
-  id: string
-  label: string
-  startLine: number
-  endLine: number
-}
 
 type Suggestion = {
   label: string
@@ -108,751 +71,15 @@ type Analysis = {
   narrative: string[]
 }
 
-type CommandOption = {
-  value: string
-  description: string
-}
-
-type CommandInfo = {
-  summary: string
-  effect: string
-  options?: CommandOption[]
-}
-
 type StoryChoice = {
   label: string
   hint: string
   action: () => void
 }
 
-type CompletionContext = {
-  command: string
-  query: string
-  replaceFrom: number
-  replaceTo: number
-}
-
-const demoTracks: Record<string, Track> = {
-  midnight: {
-    id: 'midnight',
-    title: 'Midnight Run',
-    artist: 'SoundHelix',
-    src: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3',
-  },
-  bloom: {
-    id: 'bloom',
-    title: 'Coastline Bloom',
-    artist: 'SoundHelix',
-    src: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-2.mp3',
-  },
-  skyline: {
-    id: 'skyline',
-    title: 'Neon Skyline',
-    artist: 'SoundHelix',
-    src: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-3.mp3',
-  },
-}
-
-const defaultScript = `score(neon_rooftop) {
-  title("Neon Rooftop")
-  notes("Late-night rooftop house cut that starts intimate, gathers pressure, then opens into a bright chorus.")
-
-  tempo(124)
-  synth(sawtooth, morph:0.41, bend:0.14)
-  pattern("A3 - C4 E4 G4 - E4 C5 E4")
-  filter(920)
-  release(0.28)
-  mix(42)
-
-  deckA(demo:midnight)
-  deckB(demo:bloom)
-
-  visuals(prism bloom mist)
-  section(intro)
-  section(verse)
-  section(pre_chorus)
-  section(chorus)
-  section(drop)
-  section(breakdown)
-  section(final_chorus)
-}
-
-story("Neon Rooftop Arc") {
-  use(neon_rooftop)
-  scene(intro, layer:intro_bed, bars:8, tone:ember_walk)
-  scene(verse_a, layer:verse_drive, bars:8, tone:pulse_gather)
-  scene(pre_chorus, layer:pre_chorus_lift, bars:8, tone:widening_sky)
-  scene(chorus, layer:chorus_open, bars:16, tone:ignition)
-  scene(verse_b, layer:verse_drive_b, bars:8, tone:pulse_gather)
-  scene(breakdown, layer:breakdown_air, bars:8, tone:machine_dream)
-  scene(final_chorus, layer:final_horizon, bars:16, tone:horizon_bloom)
-}
-
-layer(intro_bed) {
-  filter(720)
-  release(0.22)
-  mix(20)
-  pattern("A3 - - E4 - - C5 -")
-  visuals(prism bloom mist haze)
-}
-
-layer(verse_drive) {
-  filter(1020)
-  mix(34)
-  pattern("A3 - C4 E4 G4 - E4 C5 E4")
-}
-
-layer(pre_chorus_lift) {
-  filter(1320)
-  release(0.36)
-  synth(sawtooth, morph:0.56, bend:0.08)
-  visuals(prism bloom mist tunnel)
-}
-
-layer(chorus_open) {
-  filter(1560)
-  release(0.46)
-  synth(sawtooth, morph:0.72, bend:0.02)
-  mix(56)
-  pattern("A3 E4 C4 E4 G4 E4 C5 E4")
-  visuals(prism bloom mist laser)
-}
-
-layer(verse_drive_b) {
-  filter(1100)
-  mix(38)
-  pattern("C4 - E4 G4 A4 - E4 C5 E4")
-}
-
-layer(breakdown_air) {
-  filter(620)
-  release(0.62)
-  synth(triangle, morph:0.24, bend:-0.05)
-  mix(72)
-  pattern("A3 - - - G4 - - -")
-  visuals(prism mist)
-}
-
-layer(final_horizon) {
-  filter(1680)
-  release(0.58)
-  synth(sawtooth, morph:0.84, bend:-0.04)
-  mix(64)
-  pattern("A4 E4 C5 E4 G4 E4 C5 E5")
-  visuals(prism bloom mist laser tunnel)
-}`
-
-const defaultPhysicsScript = `synthPhysics() {
-  harmonicTilt(1.00)
-  bendResponse(1.00)
-  oddEvenBias(0.00)
-}
-
-filterPhysics() {
-  cutoffTracking(1.00)
-  brightnessComp(0.20)
-}
-
-envelopePhysics() {
-  releaseScaling(1.00)
-  transientSharpness(0.15)
-}`
-
-const fallbackScene: Scene = {
-  title: 'Untitled Scene',
-  notes: 'Type a music scene on the left. The preview compiles from text.',
-  tempo: 120,
-  synth: 'sawtooth',
-  synthMorph: 0.35,
-  synthBend: 0.12,
-  pattern: ['A3', null, 'C4', 'E4', 'G4', null, 'E4', 'C4'],
-  filter: 900,
-  release: 0.3,
-  crossfader: 50,
-  deckA: demoTracks.midnight,
-  deckB: demoTracks.skyline,
-  visuals: 'prism',
-  sections: ['intro', 'groove'],
-}
-
-const fallbackPhysics: PhysicsModel = {
-  harmonicTilt: 1,
-  bendResponse: 1,
-  oddEvenBias: 0,
-  cutoffTracking: 1,
-  brightnessComp: 0.2,
-  releaseScaling: 1,
-  transientSharpness: 0.15,
-}
-
-const clamp = (value: number, min: number, max: number) =>
-  Math.min(max, Math.max(min, value))
-
-const INDENT_UNIT = '  '
-
-const parseTrackValue = (value: string, fallback: Track): Track => {
-  if (value.startsWith('demo:')) {
-    const key = value.replace('demo:', '').trim().toLowerCase()
-    return demoTracks[key] ?? fallback
-  }
-
-  if (/^https?:\/\//i.test(value)) {
-    return {
-      id: `remote-${value}`,
-      title: 'Remote Stream',
-      artist: 'Custom URL',
-      src: value,
-    }
-  }
-
-  return fallback
-}
-
-const normalizeArgument = (value: string) => {
-  const trimmed = value.trim()
-  if (
-    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
-    (trimmed.startsWith("'") && trimmed.endsWith("'"))
-  ) {
-    return trimmed.slice(1, -1)
-  }
-
-  return trimmed
-}
-
-const parseCallLine = (rawLine: string) => {
-  const trimmed = rawLine.trim()
-  const match = trimmed.match(/^([A-Za-z][\w]*)\((.*)\)$/)
-
-  if (match) {
-    return {
-      command: match[1],
-      value: normalizeArgument(match[2]),
-    }
-  }
-
-  const [command = '', ...restParts] = trimmed.split(/\s+/)
-  return {
-    command,
-    value: restParts.join(' ').trim(),
-  }
-}
-
-const parsePhysicsScript = (script: string): PhysicsModel => {
-  const physics = { ...fallbackPhysics }
-
-  script.split('\n').forEach((rawLine) => {
-    const line = rawLine.trim()
-    if (!line || line.startsWith('//') || line.endsWith('{') || line === '}') {
-      return
-    }
-
-    const { command, value } = parseCallLine(line)
-    const numeric = Number(value)
-    if (!Number.isFinite(numeric)) {
-      return
-    }
-
-    switch (command) {
-      case 'harmonicTilt':
-        physics.harmonicTilt = clamp(numeric, 0, 2)
-        break
-      case 'bendResponse':
-        physics.bendResponse = clamp(numeric, 0, 2)
-        break
-      case 'oddEvenBias':
-        physics.oddEvenBias = clamp(numeric, -1, 1)
-        break
-      case 'cutoffTracking':
-        physics.cutoffTracking = clamp(numeric, 0.25, 2)
-        break
-      case 'brightnessComp':
-        physics.brightnessComp = clamp(numeric, 0, 1)
-        break
-      case 'releaseScaling':
-        physics.releaseScaling = clamp(numeric, 0.25, 2)
-        break
-      case 'transientSharpness':
-        physics.transientSharpness = clamp(numeric, 0, 1)
-        break
-      default:
-        break
-    }
-  })
-
-  return physics
-}
-
-const parseStorySceneArgs = (value: string) => {
-  const parts = value
-    .split(',')
-    .map((part) => normalizeArgument(part).trim())
-    .filter(Boolean)
-
-  const named = parseNamedArgs(parts.slice(1).join(','))
-  const label = parts[0] || 'scene'
-  const bars = clamp(Number(named.bars || parts[1]) || 8, 1, 64)
-  const tone = named.tone || parts[2] || label
-  const layer = named.layer || `${label}_layer`
-
-  return {
-    id: label.toLowerCase().replace(/[^\w]+/g, '_'),
-    label,
-    bars,
-    tone,
-    layer,
-  }
-}
-
-const parseLayerPatch = (script: string): LayerPatch => {
-  const patch: LayerPatch = {}
-
-  script.split('\n').forEach((rawLine) => {
-    const line = rawLine.trim()
-    if (!line || line.startsWith('//')) {
-      return
-    }
-
-    const { command, value: rest } = parseCallLine(line)
-    switch (command) {
-      case 'notes':
-        patch.notes = rest
-        break
-      case 'synth': {
-        const synthArgs = parseSynthArgs(rest)
-        patch.synth = synthArgs.waveform
-        patch.synthMorph = synthArgs.morph
-        patch.synthBend = synthArgs.bend
-        break
-      }
-      case 'pattern':
-        patch.pattern = rest
-          .split(/\s+/)
-          .map((token) => (token === '-' ? null : token))
-          .slice(0, 16)
-        break
-      case 'filter':
-        patch.filter = clamp(Number(rest) || fallbackScene.filter, 180, 2400)
-        break
-      case 'release':
-        patch.release = clamp(Number(rest) || fallbackScene.release, 0.08, 1.8)
-        break
-      case 'mix':
-        patch.crossfader = clamp(Number(rest) || fallbackScene.crossfader, 0, 100)
-        break
-      case 'deckA':
-        patch.deckA = parseTrackValue(rest, fallbackScene.deckA)
-        break
-      case 'deckB':
-        patch.deckB = parseTrackValue(rest, fallbackScene.deckB)
-        break
-      case 'visuals':
-        patch.visuals = rest
-        break
-      default:
-        break
-    }
-  })
-
-  return patch
-}
-
-const extractBlock = (script: string, headerPattern: RegExp) => {
-  const lines = script.split('\n')
-  const startIndex = lines.findIndex((line) => headerPattern.test(line.trim()))
-  if (startIndex === -1) {
-    return null
-  }
-
-  let depth = 0
-  const collected: string[] = []
-
-  for (let index = startIndex; index < lines.length; index += 1) {
-    const line = lines[index]
-    const trimmed = line.trim()
-    if (trimmed.endsWith('{')) {
-      depth += 1
-      if (depth === 1) {
-        continue
-      }
-    }
-
-    if (trimmed === '}') {
-      depth -= 1
-      if (depth === 0) {
-        break
-      }
-    }
-
-    if (depth >= 1) {
-      collected.push(line)
-    }
-  }
-
-  return {
-    header: lines[startIndex].trim(),
-    body: collected.join('\n'),
-  }
-}
-
-const parseProjectScript = (script: string): ProjectModel => {
-  const scoreBlock = extractBlock(script, /^score\(/)
-  const storyBlock = extractBlock(script, /^story\(/)
-  const scoreHeader = scoreBlock ? parseCallLine(scoreBlock.header.slice(0, -1).trim()) : null
-  const storyHeader = storyBlock ? parseCallLine(storyBlock.header.slice(0, -1).trim()) : null
-
-  const parsedScene = parseScript(scoreBlock?.body ?? script)
-  const scenes: StoryScene[] = []
-  const layers: LayerPatchMap = {}
-  let scoreName = normalizeArgument(scoreHeader?.value ?? parsedScene.title).trim() || 'main_score'
-
-  storyBlock?.body.split('\n').forEach((rawLine) => {
-    const line = rawLine.trim()
-    if (!line || line.startsWith('//')) {
-      return
-    }
-
-    const { command, value } = parseCallLine(line)
-    if (command === 'use' && value) {
-      scoreName = normalizeArgument(value).trim() || scoreName
-    }
-    if (command === 'scene') {
-      scenes.push(parseStorySceneArgs(value))
-    }
-  })
-
-  script.split('\n').forEach((rawLine) => {
-    const trimmed = rawLine.trim()
-    if (!trimmed.startsWith('layer(') || !trimmed.endsWith('{')) {
-      return
-    }
-
-    const header = parseCallLine(trimmed.slice(0, -1).trim())
-    const block = extractBlock(script, new RegExp(`^layer\\(${header.value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\)`))
-    if (block) {
-      layers[header.value] = parseLayerPatch(block.body)
-    }
-  })
-
-  return {
-    scoreName,
-    scene: parsedScene,
-    layers,
-    story: {
-      title: storyHeader?.value || 'Story Arc',
-      scenes: scenes.length
-        ? scenes
-        : [
-            { id: 'intro', label: 'intro', bars: 8, tone: 'ember_walk', layer: 'intro_bed' },
-            { id: 'drop', label: 'drop', bars: 16, tone: 'ignition', layer: 'chorus_open' },
-          ],
-    },
-  }
-}
-
-const getStoryTimeline = (story: ProjectModel['story']) => {
-  const timeline: Array<StoryScene & { start: number; end: number }> = []
-  let cursor = 0
-  story.scenes.forEach((storyScene) => {
-    timeline.push({ ...storyScene, start: cursor, end: cursor + storyScene.bars })
-    cursor += storyScene.bars
-  })
-  return timeline
-}
-
-const getActiveStoryState = (story: ProjectModel['story'], transportBars: number) => {
-  const timeline = getStoryTimeline(story)
-  const activeScene = timeline.find((entry) => transportBars >= entry.start && transportBars < entry.end)
-    ?? timeline.at(-1)
-    ?? { id: 'intro', label: 'intro', bars: 8, tone: 'ember_walk', layer: 'intro_bed', start: 0, end: 8 }
-  const totalBars = Math.max(timeline.at(-1)?.end ?? activeScene.end, 1)
-  const localBar = clamp(transportBars - activeScene.start, 0, Math.max(activeScene.bars - 1, 0))
-  const sceneProgress = activeScene.bars > 1 ? localBar / (activeScene.bars - 1) : 1
-  const songProgress = clamp(transportBars / totalBars, 0, 1)
-  return { timeline, activeScene, totalBars, localBar, sceneProgress, songProgress }
-}
-
-const rotatePattern = (pattern: Array<string | null>, shift: number) => {
-  if (!pattern.length) {
-    return pattern
-  }
-
-  const normalizedShift = ((shift % pattern.length) + pattern.length) % pattern.length
-  return pattern.map((_, index) => pattern[(index - normalizedShift + pattern.length) % pattern.length] ?? null)
-}
-
-const liftPattern = (pattern: Array<string | null>, amount: number) =>
-  pattern.map((step) => {
-    if (!step) {
-      return step
-    }
-
-    const match = step.match(/^([A-G]#?)(\d)$/)
-    if (!match) {
-      return step
-    }
-
-    const octave = clamp(Number(match[2]) + amount, 1, 7)
-    return `${match[1]}${octave}`
-  })
-
-const deriveSceneForStory = (
-  baseScene: Scene,
-  activeScene: StoryScene & { start: number; end: number },
-  layers: LayerPatchMap,
-  sceneProgress: number,
-) => {
-  const nextScene: Scene = {
-    ...baseScene,
-    pattern: [...baseScene.pattern],
-    sections: [...baseScene.sections],
-  }
-
-  const layerPatch = layers[activeScene.layer]
-  if (layerPatch) {
-    if (layerPatch.notes) nextScene.notes = layerPatch.notes
-    if (layerPatch.synth) nextScene.synth = layerPatch.synth
-    if (typeof layerPatch.synthMorph === 'number') nextScene.synthMorph = layerPatch.synthMorph
-    if (typeof layerPatch.synthBend === 'number') nextScene.synthBend = layerPatch.synthBend
-    if (layerPatch.pattern) nextScene.pattern = [...layerPatch.pattern]
-    if (typeof layerPatch.filter === 'number') nextScene.filter = layerPatch.filter
-    if (typeof layerPatch.release === 'number') nextScene.release = layerPatch.release
-    if (typeof layerPatch.crossfader === 'number') nextScene.crossfader = layerPatch.crossfader
-    if (layerPatch.deckA) nextScene.deckA = layerPatch.deckA
-    if (layerPatch.deckB) nextScene.deckB = layerPatch.deckB
-    if (layerPatch.visuals) nextScene.visuals = layerPatch.visuals
-  }
-
-  if (activeScene.label.toLowerCase().includes('verse_b')) {
-    nextScene.pattern = rotatePattern(nextScene.pattern, 1)
-  }
-
-  if (activeScene.label.toLowerCase().includes('chorus')) {
-    nextScene.filter = clamp(nextScene.filter + sceneProgress * 120, 180, 2400)
-  }
-
-  if (activeScene.label.toLowerCase().includes('final')) {
-    nextScene.pattern = liftPattern(nextScene.pattern, 1)
-  }
-
-  nextScene.notes = `${baseScene.notes} Now in ${activeScene.label}, using ${activeScene.layer}.`
-  return nextScene
-}
-
-function parseNamedArgs(value: string) {
-  return value
-    .split(',')
-    .map((part) => part.trim())
-    .reduce<Record<string, string>>((acc, part) => {
-      const [key, ...rest] = part.split(':')
-      if (!key || rest.length === 0) {
-        return acc
-      }
-      acc[key.trim()] = rest.join(':').trim()
-      return acc
-    }, {})
-}
-
-const parseSynthArgs = (value: string) => {
-  const parts = value
-    .split(',')
-    .map((part) => part.trim())
-    .filter(Boolean)
-
-  const base = parts[0]
-  const named = parseNamedArgs(parts.slice(1).join(','))
-
-  return {
-    waveform:
-      base === 'sine' || base === 'square' || base === 'triangle' || base === 'sawtooth'
-        ? base
-        : fallbackScene.synth,
-    morph: clamp(Number(named.morph) || fallbackScene.synthMorph, 0, 1),
-    bend: clamp(Number(named.bend) || fallbackScene.synthBend, -1, 1),
-  }
-}
-
-const parseScript = (script: string): Scene => {
-  const scene: Scene = { ...fallbackScene }
-  const sections: string[] = []
-
-  script.split('\n').forEach((rawLine) => {
-    const line = rawLine.trim()
-    if (!line || line.startsWith('//')) {
-      return
-    }
-
-    const { command, value: rest } = parseCallLine(line)
-
-    switch (command) {
-      case 'title':
-        scene.title = rest || scene.title
-        break
-      case 'notes':
-        scene.notes = rest || scene.notes
-        break
-      case 'tempo':
-        scene.tempo = clamp(Number(rest) || scene.tempo, 60, 180)
-        break
-      case 'synth':
-        {
-          const synthArgs = parseSynthArgs(rest)
-          scene.synth = synthArgs.waveform
-          scene.synthMorph = synthArgs.morph
-          scene.synthBend = synthArgs.bend
-        }
-        break
-      case 'pattern':
-        scene.pattern = rest
-          .split(/\s+/)
-          .map((token) => (token === '-' ? null : token))
-          .slice(0, 16)
-        break
-      case 'filter':
-        scene.filter = clamp(Number(rest) || scene.filter, 180, 2400)
-        break
-      case 'release':
-        scene.release = clamp(Number(rest) || scene.release, 0.08, 1.8)
-        break
-      case 'mix':
-        scene.crossfader = clamp(Number(rest) || scene.crossfader, 0, 100)
-        break
-      case 'deckA':
-        scene.deckA = parseTrackValue(rest, scene.deckA)
-        break
-      case 'deckB':
-        scene.deckB = parseTrackValue(rest, scene.deckB)
-        break
-      case 'visuals':
-        scene.visuals = rest || scene.visuals
-        break
-      case 'section':
-        if (rest) {
-          sections.push(rest)
-        }
-        break
-      default:
-        break
-    }
-  })
-
-  scene.sections = sections.length ? sections : scene.sections
-  return scene
-}
-
-const knownCommands = new Set([
-  'score',
-  'story',
-  'use',
-  'scene',
-  'title',
-  'notes',
-  'tempo',
-  'synth',
-  'pattern',
-  'filter',
-  'release',
-  'mix',
-  'deckA',
-  'deckB',
-  'visuals',
-  'section',
-])
-
-const commandInfo: Record<string, CommandInfo> = {
-  title: {
-    summary: 'Names the scene.',
-    effect: 'Changes the identity and labeling of the current musical sketch.',
-  },
-  notes: {
-    summary: 'Describes your intent in plain language.',
-    effect: 'Helps the interface infer mood, structure, and useful suggestions.',
-  },
-  tempo: {
-    summary: 'Sets playback speed in BPM.',
-    effect: 'Lower values feel slower and heavier; higher values feel more urgent and dance-forward.',
-    options: [
-      { value: '90', description: 'Loose, head-nod, half-time energy.' },
-      { value: '110', description: 'Mid-tempo and groovy without rushing.' },
-      { value: '124', description: 'Classic house pace with room to breathe.' },
-      { value: '132', description: 'Club-forward and more driving.' },
-      { value: '140', description: 'Fast, tense, and peak-energy.' },
-    ],
-  },
-  synth: {
-    summary: 'Chooses the oscillator shape.',
-    effect: 'This changes the harmonic color of the generated voice. Add `morph` and `bend` to reshape the waveform.',
-    options: [
-      { value: 'sine', description: 'Pure and round, almost no edge.' },
-      { value: 'triangle', description: 'Soft but slightly more present and airy.' },
-      { value: 'sawtooth', description: 'Bright, buzzy, and classic synth-forward.' },
-      { value: 'square', description: 'Hollow, punchy, and more rigid or mechanical.' },
-    ],
-  },
-  pattern: {
-    summary: 'Defines the repeating note phrase.',
-    effect: '`-` means rest. More filled steps create denser motion and more visual energy.',
-  },
-  filter: {
-    summary: 'Sets the lowpass cutoff frequency.',
-    effect: 'Lower values sound darker and muffled; higher values feel brighter and more open.',
-  },
-  release: {
-    summary: 'Controls how long notes ring out after release.',
-    effect: 'Short release feels tight and percussive; long release feels smeared and cinematic.',
-  },
-  mix: {
-    summary: 'Crossfades between deck A and deck B.',
-    effect: '`0` leans hard to A, `100` leans hard to B, `50` keeps them centered.',
-  },
-  deckA: {
-    summary: 'Assigns the audio source for deck A.',
-    effect: 'Changing this swaps the left-side loop source.',
-    options: [
-      { value: 'demo:midnight', description: 'Steady and nocturnal, good base energy.' },
-      { value: 'demo:bloom', description: 'Lighter and more open, useful contrast.' },
-      { value: 'demo:skyline', description: 'Brighter and more elevated, good for lift.' },
-    ],
-  },
-  deckB: {
-    summary: 'Assigns the audio source for deck B.',
-    effect: 'Changing this swaps the right-side loop source.',
-    options: [
-      { value: 'demo:midnight', description: 'Steady and nocturnal, good base energy.' },
-      { value: 'demo:bloom', description: 'Lighter and more open, useful contrast.' },
-      { value: 'demo:skyline', description: 'Brighter and more elevated, good for lift.' },
-    ],
-  },
-  visuals: {
-    summary: 'Feeds mood keywords into the visual engine.',
-    effect: 'You can combine words here; different terms shift the stage look and perceived energy.',
-    options: [
-      { value: 'prism', description: 'Refraction, split light, and color spread.' },
-      { value: 'laser', description: 'Sharper lines and more peak-time intensity.' },
-      { value: 'bloom', description: 'Softer glow and warmer halos.' },
-      { value: 'mist', description: 'Diffuse atmosphere and softer edges.' },
-      { value: 'tunnel', description: 'Forward motion and club-like depth.' },
-    ],
-  },
-  section: {
-    summary: 'Names a structural moment in the arrangement.',
-    effect: 'Sections help the system understand progression instead of just repetition.',
-  },
-}
-
-const summarizeOptions = (command: string) => {
-  if (command === 'synth') {
-    return 'sawtooth, morph:0.35, bend:0.12  |  square, morph:0.2, bend:-0.1'
-  }
-
-  const info = commandInfo[command]
-  if (!info?.options?.length) {
-    return ''
-  }
-
-  return info.options
-    .map((option) => `${option.value}: ${option.description}`)
-    .join(INDENT_UNIT)
+const renderIndent = (rawLine: string) => {
+  const indent = rawLine.match(/^\s+/)?.[0]
+  return indent ? <span className="code-indent">{indent}</span> : null
 }
 
 const replaceOrAppendCall = (source: string, command: string, value: string) => {
@@ -866,371 +93,6 @@ const replaceOrAppendCall = (source: string, command: string, value: string) => 
   }
 
   return `${source.trimEnd()}\n${replacement}`
-}
-
-const buildSynthCall = (scene: Scene) =>
-  `synth(${scene.synth}, morph:${scene.synthMorph.toFixed(2)}, bend:${scene.synthBend.toFixed(2)})`
-
-const buildCustomPartials = (scene: Scene, physics: PhysicsModel) => {
-  const partials = Array.from({ length: 12 }, (_, index) => {
-    const harmonic = index + 1
-    const base =
-      scene.synth === 'sine'
-        ? harmonic === 1
-          ? 1
-          : 0
-        : scene.synth === 'triangle'
-          ? harmonic % 2 === 1
-            ? 1 / (harmonic * harmonic)
-            : 0
-          : scene.synth === 'square'
-            ? harmonic % 2 === 1
-              ? 1 / harmonic
-              : 0
-            : 1 / harmonic
-
-    const oddEvenSkew =
-      harmonic % 2 === 0
-        ? 1 - physics.oddEvenBias * 0.45
-        : 1 + physics.oddEvenBias * 0.45
-    const morphBoost =
-      scene.synth === 'sawtooth'
-        ? scene.synthMorph * physics.harmonicTilt * (harmonic / 12)
-        : scene.synthMorph * physics.harmonicTilt * 0.35
-    const bendBias = 1 + scene.synthBend * physics.bendResponse * ((harmonic - 6) / 6)
-    return clamp(base * oddEvenSkew * (1 + morphBoost) * bendBias, 0, 1)
-  })
-
-  partials[0] = Math.max(partials[0], 0.8)
-  return partials
-}
-
-const quotedCommands = new Set(['title', 'notes', 'pattern'])
-
-const physicsCommandTargets: Partial<Record<string, string>> = {
-  synth: 'synthPhysics',
-  filter: 'filterPhysics',
-  release: 'envelopePhysics',
-}
-
-const getLineIndexAtCursor = (source: string, cursor: number) =>
-  source.slice(0, Math.max(cursor, 0)).split('\n').length - 1
-
-const getLineAtCursor = (source: string, cursor: number) => {
-  const lines = source.split('\n')
-  const lineIndex = getLineIndexAtCursor(source, cursor)
-  return {
-    lineIndex,
-    rawLine: lines[lineIndex] ?? '',
-  }
-}
-
-const getActiveCommandAtCursor = (source: string, cursor: number) => {
-  const lineStart = source.lastIndexOf('\n', Math.max(0, cursor - 1)) + 1
-  const nextBreak = source.indexOf('\n', cursor)
-  const lineEnd = nextBreak === -1 ? source.length : nextBreak
-  const line = source.slice(lineStart, lineEnd).trim()
-  if (!line || line.startsWith('//')) {
-    return ''
-  }
-
-  const { command } = parseCallLine(line)
-  return knownCommands.has(command) ? command : ''
-}
-
-const getCompletionContextAtCursor = (
-  source: string,
-  cursor: number,
-): CompletionContext | null => {
-  const lineStart = source.lastIndexOf('\n', Math.max(0, cursor - 1)) + 1
-  const nextBreak = source.indexOf('\n', cursor)
-  const lineEnd = nextBreak === -1 ? source.length : nextBreak
-  const rawLine = source.slice(lineStart, lineEnd)
-  const openParen = rawLine.indexOf('(')
-  const closeParen = rawLine.lastIndexOf(')')
-
-  if (openParen === -1) {
-    return null
-  }
-
-  const command = rawLine.slice(0, openParen).trim()
-  if (!knownCommands.has(command)) {
-    return null
-  }
-
-  const localCursor = cursor - lineStart
-  const argumentEnd = closeParen === -1 ? rawLine.length : closeParen
-  if (localCursor < openParen + 1 || localCursor > argumentEnd) {
-    return null
-  }
-
-  const argumentRaw = rawLine.slice(openParen + 1, argumentEnd)
-  const quoteOffset =
-    argumentRaw.startsWith('"') || argumentRaw.startsWith("'") ? 1 : 0
-  const query = normalizeArgument(argumentRaw).trim()
-
-  return {
-    command,
-    query,
-    replaceFrom: lineStart + openParen + 1 + quoteOffset,
-    replaceTo: lineStart + argumentEnd - quoteOffset,
-  }
-}
-
-const findBracePair = (source: string, cursor: number) => {
-  const candidateIndexes = [cursor - 1, cursor]
-  let braceIndex = -1
-
-  for (const index of candidateIndexes) {
-    const char = source[index]
-    if (char === '{' || char === '}') {
-      braceIndex = index
-      break
-    }
-  }
-
-  if (braceIndex === -1) {
-    return null
-  }
-
-  const brace = source[braceIndex]
-  const direction = brace === '{' ? 1 : -1
-  const openBrace = brace === '{' ? '{' : '}'
-  const closeBrace = brace === '{' ? '}' : '{'
-  let depth = 0
-
-  for (
-    let index = braceIndex;
-    direction > 0 ? index < source.length : index >= 0;
-    index += direction
-  ) {
-    const char = source[index]
-    if (char === openBrace) {
-      depth += 1
-    } else if (char === closeBrace) {
-      depth -= 1
-      if (depth === 0) {
-        return new Set([braceIndex, index])
-      }
-    }
-  }
-
-  return new Set([braceIndex])
-}
-
-const getLineIndent = (line: string) => line.match(/^\s*/)?.[0] ?? ''
-
-const insertEditorText = (
-  value: string,
-  selectionStart: number,
-  selectionEnd: number,
-  insertion: string,
-) => {
-  const nextValue = value.slice(0, selectionStart) + insertion + value.slice(selectionEnd)
-  const nextCursor = selectionStart + insertion.length
-  return { nextValue, nextCursor }
-}
-
-const replaceCallAtCursor = (
-  source: string,
-  cursor: number,
-  command: string,
-  renderedValue: string,
-) => {
-  const lineStart = source.lastIndexOf('\n', Math.max(0, cursor - 1)) + 1
-  const nextBreak = source.indexOf('\n', cursor)
-  const lineEnd = nextBreak === -1 ? source.length : nextBreak
-  const rawLine = source.slice(lineStart, lineEnd)
-  const indent = getLineIndent(rawLine)
-  const replacement = `${indent}${command}(${renderedValue})`
-  const nextValue = `${source.slice(0, lineStart)}${replacement}${source.slice(lineEnd)}`
-  const nextCursor = lineStart + replacement.length
-
-  return { nextValue, nextCursor }
-}
-
-const renderIndent = (rawLine: string) => {
-  const indent = rawLine.match(/^\s+/)?.[0]
-  return indent ? <span className="code-indent">{indent}</span> : null
-}
-
-const formatMusicScript = (source: string) => {
-  let depth = 0
-  return source
-    .split('\n')
-    .map((line) => {
-      const trimmed = line.trim()
-      if (!trimmed) {
-        return ''
-      }
-
-      if (trimmed === '}') {
-        depth = Math.max(depth - 1, 0)
-      }
-
-      const formatted = `${INDENT_UNIT.repeat(depth)}${trimmed}`
-
-      if (trimmed.endsWith('{')) {
-        depth += 1
-      }
-
-      return formatted
-    })
-    .join('\n')
-}
-
-const getFoldBlocks = (source: string) => {
-  const lines = source.split('\n')
-  const stack: Array<{ id: string; label: string; startLine: number }> = []
-  const blocks: FoldBlock[] = []
-
-  lines.forEach((rawLine, index) => {
-    const trimmed = rawLine.trim()
-    if (trimmed.endsWith('{')) {
-      const header = trimmed.slice(0, -1).trim()
-      const { command, value } = parseCallLine(header)
-      const isFoldable =
-        command === 'score' ||
-        command === 'story' ||
-        command === 'layer' ||
-        command === 'synthPhysics' ||
-        command === 'filterPhysics' ||
-        command === 'envelopePhysics'
-
-      if (isFoldable) {
-        const label = command === 'layer' || command === 'score' ? `${command}(${value})` : command === 'story' ? `story(${value})` : command
-        stack.push({
-          id: `${command}:${value || index}:${index}`,
-          label,
-          startLine: index,
-        })
-      }
-      return
-    }
-
-    if (trimmed === '}') {
-      const current = stack.pop()
-      if (current && index > current.startLine + 1) {
-        blocks.push({
-          ...current,
-          endLine: index,
-        })
-      }
-    }
-  })
-
-  return blocks
-}
-
-const getCollapsedHiddenLines = (
-  blocks: FoldBlock[],
-  collapsedBlockIds: Set<string>,
-  suspensionEnabled: boolean,
-) => {
-  const hidden = new Set<number>()
-  if (suspensionEnabled) {
-    return hidden
-  }
-
-  blocks.forEach((block) => {
-    if (!collapsedBlockIds.has(block.id)) {
-      return
-    }
-
-    for (let line = block.startLine + 1; line < block.endLine; line += 1) {
-      hidden.add(line)
-    }
-  })
-
-  return hidden
-}
-
-const getLineUsage = (
-  script: string,
-  scoreName: string,
-  activeSceneId: string,
-  activeLayer: string,
-  activeLayerPatch: LayerPatch | undefined,
-) => {
-  const usage = new Map<number, boolean>()
-  const lines = script.split('\n')
-  const blockStack: Array<{ type: 'score' | 'story' | 'layer'; name: string }> = []
-  const overriddenCommands = new Set<string>()
-
-  if (activeLayerPatch) {
-    if (activeLayerPatch.notes) overriddenCommands.add('notes')
-    if (activeLayerPatch.synth) overriddenCommands.add('synth')
-    if (activeLayerPatch.pattern) overriddenCommands.add('pattern')
-    if (typeof activeLayerPatch.filter === 'number') overriddenCommands.add('filter')
-    if (typeof activeLayerPatch.release === 'number') overriddenCommands.add('release')
-    if (typeof activeLayerPatch.crossfader === 'number') overriddenCommands.add('mix')
-    if (activeLayerPatch.deckA) overriddenCommands.add('deckA')
-    if (activeLayerPatch.deckB) overriddenCommands.add('deckB')
-    if (activeLayerPatch.visuals) overriddenCommands.add('visuals')
-  }
-
-  lines.forEach((rawLine, index) => {
-    const trimmed = rawLine.trim()
-    let inUse = false
-
-    if (!trimmed) {
-      usage.set(index, blockStack.some((block) => block.type === 'score' && block.name === scoreName))
-      return
-    }
-
-    if (trimmed.endsWith('{')) {
-      const { command, value } = parseCallLine(trimmed.slice(0, -1).trim())
-      if (command === 'score') {
-        const name = normalizeArgument(value)
-        blockStack.push({ type: 'score', name })
-        inUse = name === scoreName
-      } else if (command === 'story') {
-        blockStack.push({ type: 'story', name: normalizeArgument(value) })
-        inUse = true
-      } else if (command === 'layer') {
-        const name = normalizeArgument(value)
-        blockStack.push({ type: 'layer', name })
-        inUse = name === activeLayer
-      }
-      usage.set(index, inUse)
-      return
-    }
-
-    if (trimmed === '}') {
-      const current = blockStack.at(-1)
-      usage.set(
-        index,
-        current?.type === 'score'
-          ? current.name === scoreName
-          : current?.type === 'layer'
-            ? current.name === activeLayer
-            : current?.type === 'story',
-      )
-      blockStack.pop()
-      return
-    }
-
-    const current = blockStack.at(-1)
-    const { command, value } = parseCallLine(trimmed)
-
-    if (current?.type === 'score') {
-      inUse = current.name === scoreName && !overriddenCommands.has(command)
-    } else if (current?.type === 'layer') {
-      inUse = current.name === activeLayer
-    } else if (current?.type === 'story') {
-      if (command === 'use') {
-        inUse = normalizeArgument(value) === scoreName
-      } else if (command === 'scene') {
-        inUse = parseStorySceneArgs(value).id === activeSceneId
-      } else {
-        inUse = command === 'story'
-      }
-    }
-
-    usage.set(index, inUse)
-  })
-
-  return usage
 }
 
 const renderCodeLine = (
@@ -1800,9 +662,12 @@ function App() {
   const engineReadyRef = useRef(false)
   const lastSceneEventRef = useRef<string>('')
 
-  const project = useMemo(() => parseProjectScript(script), [script])
+  const project = useMemo(() => compileLegacyProjectAst(parseLegacyProjectAst(script)), [script])
   const baseScene = project.scene
-  const physics = useMemo(() => parsePhysicsScript(physicsScript), [physicsScript])
+  const physics = useMemo(
+    () => compileLegacyPhysicsAst(parseLegacyPhysicsAst(physicsScript)),
+    [physicsScript],
+  )
   const story = project.story
   const scriptFoldBlocks = useMemo(() => getFoldBlocks(script), [script])
   const physicsFoldBlocks = useMemo(() => getFoldBlocks(physicsScript), [physicsScript])
@@ -1870,38 +735,37 @@ function App() {
   )
   const highlightedCode = useMemo(() => {
     const activeStorySceneId = storyState.activeScene.id
-    let lineStart = 0
-    return script.split('\n').flatMap((line, index) => {
+    return script.split('\n').reduce<ReturnType<typeof renderCodeLine>[]>((renderedLines, line, index) => {
+      const lineStart = script
+        .split('\n')
+        .slice(0, index)
+        .reduce((total, currentLine) => total + currentLine.length + 1, 0)
       if (hiddenScriptLines.has(index)) {
-        lineStart += line.length + 1
-        return []
+        return renderedLines
       }
-      const rendered = renderCodeLine(
-        line,
-        index,
-        currentPatternStep,
-        activeStorySceneId,
-        lineStart,
-        matchingBraces,
-        activeLineIndex,
-        hoveredLineIndex,
-        navigableLineIndex,
-        lineUsage,
+      renderedLines.push(
+        renderCodeLine(
+          line,
+          index,
+          currentPatternStep,
+          activeStorySceneId,
+          lineStart,
+          matchingBraces,
+          activeLineIndex,
+          hoveredLineIndex,
+          navigableLineIndex,
+          lineUsage,
+        ),
       )
-      lineStart += line.length + 1
-      return [rendered]
-    })
+      return renderedLines
+    }, [])
   }, [activeLineIndex, currentPatternStep, hiddenScriptLines, hoveredLineIndex, lineUsage, matchingBraces, navigableLineIndex, script, storyState.activeScene.id])
   const sceneRef = useRef(scene)
   const activeInfo = activeCommand ? commandInfo[activeCommand] : null
-  const completionContext = useMemo(() => {
-    const editor = editorRef.current
-    if (!editor) {
-      return null
-    }
-
-    return getCompletionContextAtCursor(script, editor.selectionStart)
-  }, [script, activeCommand])
+  const completionContext = useMemo(
+    () => getCompletionContextAtCursor(script, cursorPosition),
+    [cursorPosition, script],
+  )
   const completionOptions = useMemo(() => {
     const options = completionContext
       ? commandInfo[completionContext.command]?.options ?? []
@@ -1972,7 +836,7 @@ function App() {
         },
       },
     ]
-  }, [scene.release, scene.tempo])
+  }, [scene])
 
   const readAnalyserLevel = (analyser: AnalyserNode | Tone.Analyser | null) => {
     if (!analyser) {
@@ -2001,10 +865,14 @@ function App() {
   }, [scene])
 
   useEffect(() => {
+    // Legacy editor UX: reset completion selection when the active completion context changes.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setCompletionIndex(0)
   }, [completionContext?.command, completionContext?.query])
 
   useEffect(() => {
+    // Legacy editor UX: completion pinning should drop when the active command changes.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setCompletionPinned(false)
   }, [activeCommand])
 
@@ -2325,6 +1193,8 @@ function App() {
   }
 
   useEffect(() => {
+    // Legacy autoplay behavior: boot the scene on mount and rely on existing unlock handlers if blocked.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void startScene(scene)
   }, [])
 
@@ -2353,6 +1223,8 @@ function App() {
     }
 
     syncSynthParams(scene)
+    // Legacy sequencer behavior: keep the visible pattern step aligned when the pattern length changes.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setCurrentPatternStep((current) => {
       if (current === null) {
         return current
@@ -2369,6 +1241,8 @@ function App() {
     }
 
     lastSceneEventRef.current = eventKey
+    // Legacy debug HUD behavior: append scene transitions as they occur.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setSceneEvents((current) => {
       const next = [
         { bar: transportBars + 1, scene: storyState.activeScene.label, layer: storyState.activeScene.layer },
