@@ -1031,6 +1031,24 @@ const insertEditorText = (
   return { nextValue, nextCursor }
 }
 
+const replaceCallAtCursor = (
+  source: string,
+  cursor: number,
+  command: string,
+  renderedValue: string,
+) => {
+  const lineStart = source.lastIndexOf('\n', Math.max(0, cursor - 1)) + 1
+  const nextBreak = source.indexOf('\n', cursor)
+  const lineEnd = nextBreak === -1 ? source.length : nextBreak
+  const rawLine = source.slice(lineStart, lineEnd)
+  const indent = getLineIndent(rawLine)
+  const replacement = `${indent}${command}(${renderedValue})`
+  const nextValue = `${source.slice(0, lineStart)}${replacement}${source.slice(lineEnd)}`
+  const nextCursor = lineStart + replacement.length
+
+  return { nextValue, nextCursor }
+}
+
 const renderIndent = (rawLine: string) => {
   const indent = rawLine.match(/^\s+/)?.[0]
   return indent ? <span className="code-indent">{indent}</span> : null
@@ -1408,10 +1426,12 @@ const FunctionViz = ({
   command,
   scene,
   physics,
+  onSynthShapeChange,
 }: {
   command: string
   scene: Scene
   physics: PhysicsModel
+  onSynthShapeChange?: (nextMorph: number, nextBend: number) => void
 }) => {
   if (command === 'pattern') {
     return (
@@ -1494,17 +1514,95 @@ const FunctionViz = ({
       })
       return `${(x * 100).toFixed(2)}%, ${(50 - y * 12).toFixed(2)}%`
     }).join(', ')
+    const harmonicPoints = partials.map((amplitude, index) => {
+      const x = index / Math.max(partials.length - 1, 1)
+      const y = 1 - amplitude
+      return `${(x * 100).toFixed(2)},${(y * 100).toFixed(2)}`
+    }).join(' ')
+    const shapeX = ((scene.synthBend + 1) / 2) * 100
+    const shapeY = (1 - scene.synthMorph) * 100
+
+    const updateShapeFromPointer = (clientX: number, clientY: number, element: HTMLDivElement) => {
+      const rect = element.getBoundingClientRect()
+      const normalizedX = clamp((clientX - rect.left) / rect.width, 0, 1)
+      const normalizedY = clamp((clientY - rect.top) / rect.height, 0, 1)
+      const nextMorph = clamp(1 - normalizedY, 0, 1)
+      const nextBend = clamp(normalizedX * 2 - 1, -1, 1)
+      onSynthShapeChange?.(Number(nextMorph.toFixed(2)), Number(nextBend.toFixed(2)))
+    }
 
     return (
-      <div className="function-viz synth-viz" aria-hidden="true">
-        <span
-          className={`wave wave-${scene.synth}`}
-          style={{
-            transform: 'scaleY(calc(0.72 + var(--synth-level, 0) * 0.9))',
-            opacity: 'calc(0.5 + var(--synth-level, 0) * 0.5)',
-            clipPath: `polygon(0 100%, ${points}, 100% 100%)`,
+      <div className="function-viz synth-viz">
+        <div className="synth-wave-shell" aria-hidden="true">
+          <span
+            className={`wave wave-${scene.synth}`}
+            style={{
+              transform: 'scaleY(calc(0.72 + var(--synth-level, 0) * 0.9))',
+              opacity: 'calc(0.5 + var(--synth-level, 0) * 0.5)',
+              clipPath: `polygon(0 100%, ${points}, 100% 100%)`,
+            }}
+          ></span>
+        </div>
+        <div
+          className="harmonic-shaper"
+          role="slider"
+          aria-label="Morph and bend shaper"
+          aria-valuetext={`morph ${scene.synthMorph.toFixed(2)}, bend ${scene.synthBend.toFixed(2)}`}
+          tabIndex={0}
+          onPointerDown={(event) => {
+            const element = event.currentTarget
+            element.setPointerCapture(event.pointerId)
+            updateShapeFromPointer(event.clientX, event.clientY, element)
           }}
-        ></span>
+          onPointerMove={(event) => {
+            if ((event.buttons & 1) !== 1) {
+              return
+            }
+            updateShapeFromPointer(event.clientX, event.clientY, event.currentTarget)
+          }}
+          onKeyDown={(event) => {
+            if (!onSynthShapeChange) {
+              return
+            }
+
+            const step = event.shiftKey ? 0.08 : 0.03
+            if (event.key === 'ArrowUp') {
+              event.preventDefault()
+              onSynthShapeChange(clamp(scene.synthMorph + step, 0, 1), scene.synthBend)
+            } else if (event.key === 'ArrowDown') {
+              event.preventDefault()
+              onSynthShapeChange(clamp(scene.synthMorph - step, 0, 1), scene.synthBend)
+            } else if (event.key === 'ArrowRight') {
+              event.preventDefault()
+              onSynthShapeChange(scene.synthMorph, clamp(scene.synthBend + step * 2, -1, 1))
+            } else if (event.key === 'ArrowLeft') {
+              event.preventDefault()
+              onSynthShapeChange(scene.synthMorph, clamp(scene.synthBend - step * 2, -1, 1))
+            }
+          }}
+        >
+          <div className="harmonic-grid" aria-hidden="true" />
+          <svg
+            className="harmonic-plot"
+            viewBox="0 0 100 100"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
+            <polyline
+              className="harmonic-curve"
+              points={harmonicPoints}
+            />
+          </svg>
+          <div
+            className="shape-handle"
+            style={{ left: `${shapeX}%`, top: `${shapeY}%` }}
+            aria-hidden="true"
+          />
+          <div className="shape-readout" aria-hidden="true">
+            <span>{`morph ${scene.synthMorph.toFixed(2)}`}</span>
+            <span>{`bend ${scene.synthBend.toFixed(2)}`}</span>
+          </div>
+        </div>
       </div>
     )
   }
@@ -2385,6 +2483,27 @@ function App() {
     })
   }
 
+  const updateActiveSynthShape = (nextMorph: number, nextBend: number) => {
+    const editor = editorRef.current
+    const cursor = editor?.selectionStart ?? cursorPosition
+    const renderedValue = `${scene.synth}, morph:${nextMorph.toFixed(2)}, bend:${nextBend.toFixed(2)}`
+    const { nextValue, nextCursor } = replaceCallAtCursor(script, cursor, 'synth', renderedValue)
+
+    setScript(nextValue)
+    setActiveCommand('synth')
+
+    requestAnimationFrame(() => {
+      const currentEditor = editorRef.current
+      if (!currentEditor) {
+        return
+      }
+
+      currentEditor.focus()
+      currentEditor.setSelectionRange(nextCursor, nextCursor)
+      setCursorPosition(nextCursor)
+    })
+  }
+
   const toggleCollapsedBlock = (
     blockId: string,
     setCollapsed: (updater: (current: Set<string>) => Set<string>) => void,
@@ -2650,7 +2769,12 @@ function App() {
               </button>
             ) : null}
             {activeCommand ? (
-              <FunctionViz command={activeCommand} scene={scene} physics={physics} />
+              <FunctionViz
+                command={activeCommand}
+                scene={scene}
+                physics={physics}
+                onSynthShapeChange={activeCommand === 'synth' ? updateActiveSynthShape : undefined}
+              />
             ) : null}
           </div>
           {showCompletionMenu ? (

@@ -592,7 +592,6 @@
   right: 18px;
   bottom: 18px;
   z-index: 3;
-  pointer-events: none;
   border-radius: 18px;
   border: 1px solid rgba(255, 255, 255, 0.08);
   background:
@@ -696,8 +695,13 @@
 
 .synth-viz {
   width: 220px;
-  height: 86px;
+  height: 164px;
   padding: 14px;
+}
+
+.synth-wave-shell {
+  height: 68px;
+  position: relative;
 }
 
 .wave {
@@ -722,6 +726,83 @@
 
 .wave-square {
   clip-path: polygon(0 78%, 0 28%, 20% 28%, 20% 78%, 40% 78%, 40% 28%, 60% 28%, 60% 78%, 80% 78%, 80% 28%, 100% 28%, 100% 78%, 100% 100%, 0 100%);
+}
+
+.harmonic-shaper {
+  position: relative;
+  margin-top: 10px;
+  height: 56px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.015)),
+    rgba(8, 12, 20, 0.8);
+  pointer-events: auto;
+  cursor: crosshair;
+  outline: none;
+}
+
+.harmonic-shaper:focus-visible {
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--accent-b) 55%, transparent),
+    0 0 0 4px color-mix(in srgb, var(--accent-c) 18%, transparent);
+}
+
+.harmonic-grid,
+.harmonic-plot {
+  position: absolute;
+  inset: 0;
+}
+
+.harmonic-grid {
+  background:
+    linear-gradient(90deg, rgba(255, 255, 255, 0.07) 1px, transparent 1px),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.07) 1px, transparent 1px);
+  background-size:
+    calc(100% / 6) 100%,
+    100% calc(100% / 4);
+  opacity: 0.22;
+  border-radius: inherit;
+}
+
+.harmonic-curve {
+  fill: none;
+  stroke: #ffd88d;
+  stroke-width: 2.2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 10px rgba(255, 216, 141, 0.22));
+}
+
+.shape-handle {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #fff8ed, #ffd88d);
+  box-shadow:
+    0 0 0 2px rgba(8, 12, 20, 0.9),
+    0 0 16px rgba(255, 216, 141, 0.35);
+  transform: translate(-50%, -50%);
+}
+
+.shape-readout {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 8px;
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.shape-readout span {
+  color: rgba(255, 240, 219, 0.7);
+  font:
+    500 0.68rem/1.2 'IBM Plex Mono',
+    'SFMono-Regular',
+    monospace;
 }
 
 .line-summary,
