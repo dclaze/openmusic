@@ -211,10 +211,6 @@
     rgba(4, 7, 15, 0.72);
 }
 
-.text-box.collapsed {
-  padding-bottom: 14px;
-}
-
 .box-head {
   display: flex;
   align-items: center;
@@ -241,22 +237,6 @@
 .box-head span {
   color: rgba(255, 237, 215, 0.58);
   text-align: right;
-}
-
-.collapsed-summary {
-  margin-top: 14px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.collapsed-summary span {
-  padding: 7px 10px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.05);
-  color: rgba(255, 240, 222, 0.78);
-  font-size: 0.78rem;
-  text-transform: lowercase;
 }
 
 .editor-canvas,

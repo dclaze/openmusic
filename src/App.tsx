@@ -1069,7 +1069,6 @@ function App() {
   const [completionPinned, setCompletionPinned] = useState(false)
   const [currentPatternStep, setCurrentPatternStep] = useState<number | null>(null)
   const [showAdvanced, setShowAdvanced] = useState(false)
-  const [showScore, setShowScore] = useState(false)
   const [transportBars, setTransportBars] = useState(0)
 
   const visualizerRef = useRef<HTMLCanvasElement | null>(null)
@@ -1688,155 +1687,146 @@ function App() {
             >
               {showAdvanced ? 'hide physics' : 'advanced physics'}
             </button>
-            <button
-              className={`advanced-toggle ${showScore ? 'active' : ''}`}
-              onClick={() => setShowScore((current) => !current)}
-            >
-              {showScore ? 'collapse score' : 'open score'}
-            </button>
           </div>
         </div>
 
-        <section className={`text-box ${showScore ? 'expanded' : 'collapsed'}`}>
+        <section className="text-box">
           <div className="box-head">
             <p>{`score("${scene.title}")`}</p>
-            <span>running live</span>
+            <span>base layer · running live</span>
           </div>
-          {showScore ? (
-            <>
-              <div ref={editorShellRef} className="editor-shell">
-                <div className="editor-canvas">
-                  <pre ref={mirrorRef} className="code-mirror" aria-hidden="true">
-                    {highlightedCode}
-                  </pre>
-                  <textarea
-                    ref={editorRef}
-                    className="code-textarea"
-                    spellCheck={false}
-                    value={script}
-                    onFocus={() => {
-                      ensurePlayback()
-                      updateCursorContext()
-                    }}
-                    onClick={(event) => {
-                      updateCursorContext()
+          <div ref={editorShellRef} className="editor-shell">
+            <div className="editor-canvas">
+              <pre ref={mirrorRef} className="code-mirror" aria-hidden="true">
+                {highlightedCode}
+              </pre>
+              <textarea
+                ref={editorRef}
+                className="code-textarea"
+                spellCheck={false}
+                value={script}
+                onFocus={() => {
+                  ensurePlayback()
+                  updateCursorContext()
+                }}
+                onClick={(event) => {
+                  updateCursorContext()
 
-                      if (!(event.metaKey || event.ctrlKey)) {
-                        return
-                      }
+                  if (!(event.metaKey || event.ctrlKey)) {
+                    return
+                  }
 
-                      const nextCommand = getActiveCommandAtCursor(
-                        event.currentTarget.value,
-                        event.currentTarget.selectionStart,
-                      )
+                  const nextCommand = getActiveCommandAtCursor(
+                    event.currentTarget.value,
+                    event.currentTarget.selectionStart,
+                  )
 
-                      if (jumpToPhysicsDefinition(nextCommand)) {
-                        event.preventDefault()
-                      }
-                    }}
-                    onKeyUp={updateCursorContext}
-                    onKeyDown={(event) => {
-                      if (!completionOptions.length) {
-                        return
-                      }
+                  if (jumpToPhysicsDefinition(nextCommand)) {
+                    event.preventDefault()
+                  }
+                }}
+                onKeyUp={updateCursorContext}
+                onKeyDown={(event) => {
+                  if (!completionOptions.length) {
+                    return
+                  }
 
-                      if (event.key === 'ArrowDown') {
-                        event.preventDefault()
-                        setCompletionIndex((current) =>
-                          Math.min(current + 1, completionOptions.length - 1),
-                        )
-                      }
+                  if (event.key === 'ArrowDown') {
+                    event.preventDefault()
+                    setCompletionIndex((current) =>
+                      Math.min(current + 1, completionOptions.length - 1),
+                    )
+                  }
 
-                      if (event.key === 'ArrowUp') {
-                        event.preventDefault()
-                        setCompletionIndex((current) => Math.max(current - 1, 0))
-                      }
+                  if (event.key === 'ArrowUp') {
+                    event.preventDefault()
+                    setCompletionIndex((current) => Math.max(current - 1, 0))
+                  }
 
-                      if (event.key === 'Tab' || event.key === 'Enter') {
-                        event.preventDefault()
-                        applyCompletion(completionOptions[completionIndex].value)
-                      }
+                  if (event.key === 'Tab' || event.key === 'Enter') {
+                    event.preventDefault()
+                    applyCompletion(completionOptions[completionIndex].value)
+                  }
 
-                      if (event.key === 'Escape') {
-                        event.preventDefault()
-                        setCompletionIndex(0)
-                      }
-                    }}
-                    onScroll={syncEditorScroll}
-                    onChange={(event) => {
-                      setScript(event.target.value)
-                      setActiveCommand(
-                        getActiveCommandAtCursor(event.target.value, event.target.selectionStart),
-                      )
-                    }}
-                  />
-                </div>
-                {activeInfo?.options?.length ? (
-                  <button
-                    className="inline-dropdown-trigger"
-                    aria-label={`Show ${activeCommand} options`}
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => {
-                      setCompletionPinned((current) => !current)
-                      editorRef.current?.focus()
-                    }}
-                  >
-                    ▾
-                  </button>
-                ) : null}
-                {activeCommand ? (
-                  <FunctionViz command={activeCommand} scene={scene} physics={physics} />
-                ) : null}
-              </div>
-              {showCompletionMenu ? (
-                <div className="completion-panel">
-                  {completionOptions.map((option, index) => (
-                    <button
-                      key={`${completionContext?.command ?? 'completion'}-${option.value}`}
-                      className={`completion-item ${index === completionIndex ? 'active' : ''}`}
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => applyCompletion(option.value)}
-                    >
-                      <strong>{option.value}</strong>
-                      <span>{option.description}</span>
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-              {activeInfo ? (
-                <div className="line-help editor-help">
-                  <p className="line-summary">
-                    {activeCommand}
-                    {'()'}: {activeInfo.summary}
-                  </p>
-                  <p className="line-effect">{activeInfo.effect}</p>
-                  {activeInfo.options?.length ? (
-                    <p className="line-options">try: {summarizeOptions(activeCommand)}</p>
-                  ) : null}
-                  {physicsCommandTargets[activeCommand] ? (
-                    <p className="line-options">
-                      Cmd+Click to jump into {physicsCommandTargets[activeCommand]}().
-                    </p>
-                  ) : null}
-                </div>
-              ) : null}
-
-              <div className="pattern-ribbon" aria-hidden="true">
-                {scene.pattern.map((step, index) => (
-                  <span
-                    key={`${step ?? 'rest'}-${index}`}
-                    className={step ? 'step-on' : 'step-off'}
-                  />
-                ))}
-              </div>
-            </>
-          ) : (
-            <div className="collapsed-summary">
-              <span>{scene.tempo} bpm</span>
-              <span>{scene.synth}</span>
-              <span>pattern running</span>
+                  if (event.key === 'Escape') {
+                    event.preventDefault()
+                    setCompletionIndex(0)
+                  }
+                }}
+                onScroll={syncEditorScroll}
+                onChange={(event) => {
+                  setScript(event.target.value)
+                  setActiveCommand(
+                    getActiveCommandAtCursor(event.target.value, event.target.selectionStart),
+                  )
+                }}
+              />
             </div>
-          )}
+            {activeInfo?.options?.length ? (
+              <button
+                className="inline-dropdown-trigger"
+                aria-label={`Show ${activeCommand} options`}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  setCompletionPinned((current) => !current)
+                  editorRef.current?.focus()
+                }}
+              >
+                ▾
+              </button>
+            ) : null}
+            {activeCommand ? (
+              <FunctionViz command={activeCommand} scene={scene} physics={physics} />
+            ) : null}
+          </div>
+          {showCompletionMenu ? (
+            <div className="completion-panel">
+              {completionOptions.map((option, index) => (
+                <button
+                  key={`${completionContext?.command ?? 'completion'}-${option.value}`}
+                  className={`completion-item ${index === completionIndex ? 'active' : ''}`}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => applyCompletion(option.value)}
+                >
+                  <strong>{option.value}</strong>
+                  <span>{option.description}</span>
+                </button>
+              ))}
+            </div>
+          ) : null}
+          {activeInfo ? (
+            <div className="line-help editor-help">
+              <p className="line-summary">
+                {activeCommand}
+                {'()'}: {activeInfo.summary}
+              </p>
+              <p className="line-effect">{activeInfo.effect}</p>
+              {activeInfo.options?.length ? (
+                <p className="line-options">try: {summarizeOptions(activeCommand)}</p>
+              ) : null}
+              {physicsCommandTargets[activeCommand] ? (
+                <p className="line-options">
+                  Cmd+Click to jump into {physicsCommandTargets[activeCommand]}().
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+
+          <div className="pattern-ribbon" aria-hidden="true">
+            {scene.pattern.map((step, index) => (
+              <span
+                key={`${step ?? 'rest'}-${index}`}
+                className={step ? 'step-on' : 'step-off'}
+              />
+            ))}
+          </div>
+          <div className="line-help editor-help">
+            <p className="line-summary">This score keeps running while the story advances.</p>
+            <p className="line-effect">
+              Think of this box as the continuous base function. The story scenes below describe
+              when we should add layers, tension, and new musical events on top of it.
+            </p>
+          </div>
         </section>
 
         <section className="text-box story-box">
@@ -1879,6 +1869,14 @@ function App() {
                 </span>
               )
             })}
+          </div>
+          <div className="line-help editor-help">
+            <p className="line-summary">Each `scene(...)` is a timeline layer cue.</p>
+            <p className="line-effect">
+              Right now the story tracks progression and mood. Next we can make each scene inject
+              new musical layers like extra patterns, deck changes, filter moves, or breakdown
+              behavior.
+            </p>
           </div>
         </section>
 
