@@ -493,9 +493,15 @@ const renderCodeLine = (
 const FunctionViz = ({
   command,
   scene,
+  reactiveViz,
 }: {
   command: string
   scene: Scene
+  reactiveViz: {
+    synthLevel: number
+    deckALevel: number
+    deckBLevel: number
+  }
 }) => {
   if (command === 'pattern') {
     return (
@@ -504,7 +510,9 @@ const FunctionViz = ({
           <span
             key={`${step ?? 'rest'}-${index}`}
             className={step ? 'viz-step-on' : 'viz-step-off'}
-            style={{ height: `${step ? 34 + (index % 3) * 10 : 12}px` }}
+            style={{
+              height: `${step ? 26 + reactiveViz.synthLevel * 34 + (index % 3) * 10 : 10}px`,
+            }}
           />
         ))}
       </div>
@@ -517,7 +525,10 @@ const FunctionViz = ({
         <div className="filter-band" />
         <div
           className="filter-marker"
-          style={{ left: `${((scene.filter - 180) / (2400 - 180)) * 100}%` }}
+          style={{
+            left: `${((scene.filter - 180) / (2400 - 180)) * 100}%`,
+            height: `${28 + reactiveViz.synthLevel * 24}px`,
+          }}
         />
       </div>
     )
@@ -529,7 +540,10 @@ const FunctionViz = ({
         <div className="release-hit" />
         <div
           className="release-tail"
-          style={{ width: `${20 + (scene.release / 1.8) * 80}%` }}
+          style={{
+            width: `${20 + (scene.release / 1.8) * 80}%`,
+            opacity: 0.45 + reactiveViz.synthLevel * 0.55,
+          }}
         />
       </div>
     )
@@ -538,8 +552,22 @@ const FunctionViz = ({
   if (command === 'mix') {
     return (
       <div className="function-viz mix-viz" aria-hidden="true">
-        <div style={{ width: `${100 - scene.crossfader}%` }}>A</div>
-        <div style={{ width: `${scene.crossfader}%` }}>B</div>
+        <div
+          style={{
+            width: `${100 - scene.crossfader}%`,
+            opacity: 0.35 + reactiveViz.deckALevel * 0.9,
+          }}
+        >
+          A
+        </div>
+        <div
+          style={{
+            width: `${scene.crossfader}%`,
+            opacity: 0.35 + reactiveViz.deckBLevel * 0.9,
+          }}
+        >
+          B
+        </div>
       </div>
     )
   }
@@ -547,7 +575,13 @@ const FunctionViz = ({
   if (command === 'synth') {
     return (
       <div className="function-viz synth-viz" aria-hidden="true">
-        <span className={`wave wave-${scene.synth}`}></span>
+        <span
+          className={`wave wave-${scene.synth}`}
+          style={{
+            transform: `scaleY(${0.72 + reactiveViz.synthLevel * 0.9})`,
+            opacity: 0.5 + reactiveViz.synthLevel * 0.5,
+          }}
+        ></span>
       </div>
     )
   }
@@ -694,6 +728,11 @@ function App() {
   const [completionIndex, setCompletionIndex] = useState(0)
   const [completionPinned, setCompletionPinned] = useState(false)
   const [currentPatternStep, setCurrentPatternStep] = useState<number | null>(null)
+  const [reactiveViz, setReactiveViz] = useState({
+    synthLevel: 0,
+    deckALevel: 0,
+    deckBLevel: 0,
+  })
 
   const visualizerRef = useRef<HTMLCanvasElement | null>(null)
   const editorRef = useRef<HTMLTextAreaElement | null>(null)
@@ -702,6 +741,13 @@ function App() {
   const filterRef = useRef<Tone.Filter | null>(null)
   const sequenceRef = useRef<Tone.Sequence<number> | null>(null)
   const deckAudioRef = useRef<Record<DeckId, HTMLAudioElement | null>>({ A: null, B: null })
+  const deckSourceNodeRef = useRef<Record<DeckId, MediaElementAudioSourceNode | null>>({
+    A: null,
+    B: null,
+  })
+  const deckGainNodeRef = useRef<Record<DeckId, GainNode | null>>({ A: null, B: null })
+  const deckAnalyserRef = useRef<Record<DeckId, AnalyserNode | null>>({ A: null, B: null })
+  const synthAnalyserRef = useRef<Tone.Analyser | null>(null)
   const synthStepRef = useRef(0)
   const autoplayBlockedRef = useRef(false)
   const deckSourceRef = useRef<Record<DeckId, string>>({ A: '', B: '' })
@@ -803,6 +849,28 @@ function App() {
     ]
   }, [scene.release, scene.tempo])
 
+  const readAnalyserLevel = (analyser: AnalyserNode | Tone.Analyser | null) => {
+    if (!analyser) {
+      return 0
+    }
+
+    let values: ArrayLike<number>
+    if (analyser instanceof Tone.Analyser) {
+      values = analyser.getValue() as ArrayLike<number>
+    } else {
+      const buffer = new Float32Array(analyser.fftSize)
+      analyser.getFloatTimeDomainData(buffer)
+      values = buffer
+    }
+
+    let total = 0
+    for (let index = 0; index < values.length; index += 1) {
+      total += Math.abs(values[index])
+    }
+
+    return total / values.length
+  }
+
   useEffect(() => {
     sceneRef.current = scene
   }, [scene])
@@ -822,6 +890,7 @@ function App() {
       sequenceRef.current?.dispose()
       synthRef.current?.dispose()
       filterRef.current?.dispose()
+      synthAnalyserRef.current?.dispose()
       ;(['A', 'B'] as DeckId[]).forEach((deckId) => deckAudioRef.current[deckId]?.pause())
     }
   }, [])
@@ -839,13 +908,30 @@ function App() {
       const wasPlaying = Boolean(previousAudio && !previousAudio.paused)
 
       previousAudio?.pause()
+      deckSourceNodeRef.current[deckId]?.disconnect()
+      deckGainNodeRef.current[deckId]?.disconnect()
+      deckAnalyserRef.current[deckId]?.disconnect()
 
       const audio = new Audio(src)
       audio.crossOrigin = 'anonymous'
       audio.preload = 'auto'
       audio.loop = true
+      audio.muted = true
+
+      const context = Tone.getContext().rawContext as AudioContext
+      const sourceNode = context.createMediaElementSource(audio)
+      const gainNode = context.createGain()
+      const analyserNode = context.createAnalyser()
+      analyserNode.fftSize = 256
+
+      sourceNode.connect(gainNode)
+      gainNode.connect(analyserNode)
+      gainNode.connect(context.destination)
 
       deckAudioRef.current[deckId] = audio
+      deckSourceNodeRef.current[deckId] = sourceNode
+      deckGainNodeRef.current[deckId] = gainNode
+      deckAnalyserRef.current[deckId] = analyserNode
       deckSourceRef.current[deckId] = src
 
       if (isPlaying || wasPlaying) {
@@ -860,11 +946,11 @@ function App() {
     const leftMix = clamp((100 - scene.crossfader) / 50, 0, 1)
     const rightMix = clamp(scene.crossfader / 50, 0, 1)
 
-    if (deckAudioRef.current.A) {
-      deckAudioRef.current.A.volume = 0.82 * leftMix
+    if (deckGainNodeRef.current.A) {
+      deckGainNodeRef.current.A.gain.value = 0.82 * leftMix
     }
-    if (deckAudioRef.current.B) {
-      deckAudioRef.current.B.volume = 0.82 * rightMix
+    if (deckGainNodeRef.current.B) {
+      deckGainNodeRef.current.B.gain.value = 0.82 * rightMix
     }
   }, [scene.crossfader, scene.deckA.src, scene.deckB.src])
 
@@ -895,6 +981,19 @@ function App() {
       context.setTransform(dpr, 0, 0, dpr, 0, 0)
       context.clearRect(0, 0, width, height)
 
+      const synthLevel = readAnalyserLevel(synthAnalyserRef.current)
+      const deckALevel = readAnalyserLevel(deckAnalyserRef.current.A)
+      const deckBLevel = readAnalyserLevel(deckAnalyserRef.current.B)
+      const totalEnergy = clamp((synthLevel + deckALevel + deckBLevel) * 3.6, 0.08, 1.4)
+
+      if (frame % 4 === 0) {
+        setReactiveViz({
+          synthLevel: clamp(synthLevel * 3.2, 0, 1),
+          deckALevel: clamp(deckALevel * 3.2, 0, 1),
+          deckBLevel: clamp(deckBLevel * 3.2, 0, 1),
+        })
+      }
+
       const bg = context.createLinearGradient(0, 0, width, height)
       bg.addColorStop(0, analysis.mood === 'euphoric' ? 'rgba(255, 172, 93, 0.16)' : 'rgba(123, 109, 255, 0.16)')
       bg.addColorStop(0.5, analysis.mood === 'cinematic' ? 'rgba(132, 93, 255, 0.18)' : 'rgba(255, 86, 86, 0.14)')
@@ -903,7 +1002,7 @@ function App() {
       context.fillRect(0, 0, width, height)
 
       const bars = 42
-      const energy = isPlaying ? 1 : 0.34
+      const energy = isPlaying ? totalEnergy : 0.22
 
       for (let index = 0; index < bars; index += 1) {
         const x = (width / bars) * index
@@ -954,6 +1053,7 @@ function App() {
       return
     }
 
+    const analyser = new Tone.Analyser('waveform', 256)
     const filter = new Tone.Filter(sceneRef.current.filter, 'lowpass').toDestination()
     const synth = new Tone.PolySynth(Tone.Synth, {
       oscillator: { type: sceneRef.current.synth },
@@ -964,7 +1064,10 @@ function App() {
         release: sceneRef.current.release,
       },
       volume: -8,
-    }).connect(filter)
+    })
+
+    synth.connect(analyser)
+    analyser.connect(filter)
 
     const sequence = new Tone.Sequence(
       (time, stepIndex) => {
@@ -986,6 +1089,7 @@ function App() {
 
     filterRef.current = filter
     synthRef.current = synth
+    synthAnalyserRef.current = analyser
     sequenceRef.current = sequence
     syncSynthParams(sceneRef.current)
     sequence.start(0)
@@ -1179,7 +1283,9 @@ function App() {
               ▾
             </button>
           ) : null}
-          {activeCommand ? <FunctionViz command={activeCommand} scene={scene} /> : null}
+          {activeCommand ? (
+            <FunctionViz command={activeCommand} scene={scene} reactiveViz={reactiveViz} />
+          ) : null}
         </div>
         {showCompletionMenu ? (
           <div className="completion-panel">
