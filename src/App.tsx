@@ -1054,6 +1054,80 @@ const formatMusicScript = (source: string) => {
     .join('\n')
 }
 
+const getLineUsage = (
+  script: string,
+  scoreName: string,
+  activeSceneId: string,
+  activeLayer: string,
+) => {
+  const usage = new Map<number, boolean>()
+  const lines = script.split('\n')
+  const blockStack: Array<{ type: 'score' | 'story' | 'layer'; name: string }> = []
+
+  lines.forEach((rawLine, index) => {
+    const trimmed = rawLine.trim()
+    let inUse = false
+
+    if (!trimmed) {
+      usage.set(index, blockStack.some((block) => block.type === 'score' && block.name === scoreName))
+      return
+    }
+
+    if (trimmed.endsWith('{')) {
+      const { command, value } = parseCallLine(trimmed.slice(0, -1).trim())
+      if (command === 'score') {
+        const name = normalizeArgument(value)
+        blockStack.push({ type: 'score', name })
+        inUse = name === scoreName
+      } else if (command === 'story') {
+        blockStack.push({ type: 'story', name: normalizeArgument(value) })
+        inUse = true
+      } else if (command === 'layer') {
+        const name = normalizeArgument(value)
+        blockStack.push({ type: 'layer', name })
+        inUse = name === activeLayer
+      }
+      usage.set(index, inUse)
+      return
+    }
+
+    if (trimmed === '}') {
+      const current = blockStack.at(-1)
+      usage.set(
+        index,
+        current?.type === 'score'
+          ? current.name === scoreName
+          : current?.type === 'layer'
+            ? current.name === activeLayer
+            : current?.type === 'story',
+      )
+      blockStack.pop()
+      return
+    }
+
+    const current = blockStack.at(-1)
+    const { command, value } = parseCallLine(trimmed)
+
+    if (current?.type === 'score') {
+      inUse = current.name === scoreName
+    } else if (current?.type === 'layer') {
+      inUse = current.name === activeLayer
+    } else if (current?.type === 'story') {
+      if (command === 'use') {
+        inUse = normalizeArgument(value) === scoreName
+      } else if (command === 'scene') {
+        inUse = parseStorySceneArgs(value).id === activeSceneId
+      } else {
+        inUse = command === 'story'
+      }
+    }
+
+    usage.set(index, inUse)
+  })
+
+  return usage
+}
+
 const renderCodeLine = (
   rawLine: string,
   index: number,
@@ -1064,9 +1138,12 @@ const renderCodeLine = (
   activeLineIndex: number | null,
   hoveredLineIndex: number | null,
   jumpableLineIndex: number | null,
+  lineUsage: Map<number, boolean>,
 ) => {
   const trimmed = rawLine.trim()
+  const inUse = lineUsage.get(index) ?? false
   const lineStateClass = [
+    inUse ? 'in-use' : 'out-of-use',
     index === activeLineIndex ? 'function-line active' : '',
     index === hoveredLineIndex ? 'function-line hovered' : '',
     index === jumpableLineIndex ? 'function-line jumpable' : '',
@@ -1142,7 +1219,7 @@ const renderCodeLine = (
                   return <span key={`pattern-space-${segmentIndex}`}>{segment}</span>
                 }
 
-                const isActive = activePatternStep === noteIndex
+                const isActive = inUse && activePatternStep === noteIndex
                 noteIndex += 1
                 return (
                   <span
@@ -1510,6 +1587,10 @@ function App() {
   )
   const analysis = useMemo(() => analyzeScene(scene), [scene])
   const matchingBraces = useMemo(() => findBracePair(script, cursorPosition), [cursorPosition, script])
+  const lineUsage = useMemo(
+    () => getLineUsage(script, project.scoreName, storyState.activeScene.id, storyState.activeScene.layer),
+    [project.scoreName, script, storyState.activeScene.id, storyState.activeScene.layer],
+  )
   const activeLineIndex = useMemo(() => getLineIndexAtCursor(script, cursorPosition), [cursorPosition, script])
   const navigableLineIndex = useMemo(() => {
     const activeLine = hoveredLineIndex ?? activeLineIndex
@@ -1556,11 +1637,12 @@ function App() {
         activeLineIndex,
         hoveredLineIndex,
         navigableLineIndex,
+        lineUsage,
       )
       lineStart += line.length + 1
       return rendered
     })
-  }, [activeLineIndex, currentPatternStep, hoveredLineIndex, matchingBraces, navigableLineIndex, script, storyState.activeScene.id])
+  }, [activeLineIndex, currentPatternStep, hoveredLineIndex, lineUsage, matchingBraces, navigableLineIndex, script, storyState.activeScene.id])
   const sceneRef = useRef(scene)
   const activeInfo = activeCommand ? commandInfo[activeCommand] : null
   const completionContext = useMemo(() => {

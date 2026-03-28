@@ -376,6 +376,23 @@
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-b) 20%, transparent);
 }
 
+.code-line.out-of-use {
+  opacity: 0.42;
+}
+
+.code-line.out-of-use .code-keyword,
+.code-line.out-of-use .code-string,
+.code-line.out-of-use .code-value,
+.code-line.out-of-use .code-plain,
+.code-line.out-of-use .code-punct {
+  color: rgba(255, 255, 255, 0.38);
+}
+
+.code-line.out-of-use .code-pattern-token {
+  background: transparent;
+  box-shadow: none;
+}
+
 .code-indent {
   white-space: pre;
 }
