@@ -1169,7 +1169,7 @@ const renderCodeLine = (
   return (
     <div key={`code-${index}`} className={`code-line ${lineStateClass}`}>
       {renderIndent(rawLine)}
-      <span className="code-plain">{rawLine}</span>
+      <span className="code-plain">{rawLine.trimStart()}</span>
     </div>
   )
 }
@@ -1209,10 +1209,16 @@ const renderDefinitionLine = (rawLine: string, index: number) => {
   return (
     <div key={`def-${index}`} className="code-line">
       {renderIndent(rawLine)}
-      <span className="code-keyword">{command}</span>
-      <span className="code-punct">(</span>
-      <span className="code-value">{value}</span>
-      <span className="code-punct">)</span>
+      {command ? (
+        <>
+          <span className="code-keyword">{command}</span>
+          <span className="code-punct">(</span>
+          <span className="code-value">{value}</span>
+          <span className="code-punct">)</span>
+        </>
+      ) : (
+        <span className="code-plain">{rawLine.trimStart()}</span>
+      )}
     </div>
   )
 }
