@@ -1,3 +1,4 @@
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as Tone from 'tone'
 import './App.css'
@@ -713,11 +714,67 @@ const getCompletionContextAtCursor = (
   }
 }
 
+const findBracePair = (source: string, cursor: number) => {
+  const candidateIndexes = [cursor - 1, cursor]
+  let braceIndex = -1
+
+  for (const index of candidateIndexes) {
+    const char = source[index]
+    if (char === '{' || char === '}') {
+      braceIndex = index
+      break
+    }
+  }
+
+  if (braceIndex === -1) {
+    return null
+  }
+
+  const brace = source[braceIndex]
+  const direction = brace === '{' ? 1 : -1
+  const openBrace = brace === '{' ? '{' : '}'
+  const closeBrace = brace === '{' ? '}' : '{'
+  let depth = 0
+
+  for (
+    let index = braceIndex;
+    direction > 0 ? index < source.length : index >= 0;
+    index += direction
+  ) {
+    const char = source[index]
+    if (char === openBrace) {
+      depth += 1
+    } else if (char === closeBrace) {
+      depth -= 1
+      if (depth === 0) {
+        return new Set([braceIndex, index])
+      }
+    }
+  }
+
+  return new Set([braceIndex])
+}
+
+const getLineIndent = (line: string) => line.match(/^\s*/)?.[0] ?? ''
+
+const insertEditorText = (
+  value: string,
+  selectionStart: number,
+  selectionEnd: number,
+  insertion: string,
+) => {
+  const nextValue = value.slice(0, selectionStart) + insertion + value.slice(selectionEnd)
+  const nextCursor = selectionStart + insertion.length
+  return { nextValue, nextCursor }
+}
+
 const renderCodeLine = (
   rawLine: string,
   index: number,
   activePatternStep: number | null,
   activeSceneId: string | null,
+  lineStart: number,
+  matchingBraces: Set<number> | null,
 ) => {
   const trimmed = rawLine.trim()
 
@@ -740,19 +797,23 @@ const renderCodeLine = (
   if (trimmed === '{' || trimmed === '}') {
     return (
       <div key={`code-${index}`} className="code-line">
-        <span className="code-punct">{trimmed}</span>
+        <span className={`code-punct ${matchingBraces?.has(lineStart + rawLine.indexOf(trimmed)) ? 'brace-match' : ''}`}>
+          {trimmed}
+        </span>
       </div>
     )
   }
 
   if (trimmed.endsWith('{')) {
     const { command, value } = parseCallLine(trimmed.slice(0, -1).trim())
+    const braceIndex = lineStart + rawLine.lastIndexOf('{')
     return (
       <div key={`code-${index}`} className="code-line">
         <span className="code-keyword">{command}</span>
         <span className="code-punct">(</span>
         <span className={command === 'story' ? 'code-string' : 'code-value'}>{value}</span>
-        <span className="code-punct">) {'{'}</span>
+        <span className="code-punct">) </span>
+        <span className={`code-punct ${matchingBraces?.has(braceIndex) ? 'brace-match' : ''}`}>{'{'}</span>
       </div>
     )
   }
@@ -1090,6 +1151,7 @@ function App() {
   const [physicsScript, setPhysicsScript] = useState(defaultPhysicsScript)
   const [isPlaying, setIsPlaying] = useState(false)
   const [activeCommand, setActiveCommand] = useState('tempo')
+  const [cursorPosition, setCursorPosition] = useState(0)
   const [completionIndex, setCompletionIndex] = useState(0)
   const [completionPinned, setCompletionPinned] = useState(false)
   const [currentPatternStep, setCurrentPatternStep] = useState<number | null>(null)
@@ -1123,6 +1185,7 @@ function App() {
   const physics = useMemo(() => parsePhysicsScript(physicsScript), [physicsScript])
   const story = project.story
   const analysis = useMemo(() => analyzeScene(scene), [scene])
+  const matchingBraces = useMemo(() => findBracePair(script, cursorPosition), [cursorPosition, script])
   const highlightedPhysics = useMemo(
     () => physicsScript.split('\n').map((line, index) => renderDefinitionLine(line, index)),
     [physicsScript],
@@ -1138,10 +1201,20 @@ function App() {
       cumulative.find((entry) => transportBars >= entry.start && transportBars < entry.end)?.id ??
       story.scenes.at(-1)?.id ??
       null
-    return script
-      .split('\n')
-      .map((line, index) => renderCodeLine(line, index, currentPatternStep, activeStorySceneId))
-  }, [currentPatternStep, script, story, transportBars])
+    let lineStart = 0
+    return script.split('\n').map((line, index) => {
+      const rendered = renderCodeLine(
+        line,
+        index,
+        currentPatternStep,
+        activeStorySceneId,
+        lineStart,
+        matchingBraces,
+      )
+      lineStart += line.length + 1
+      return rendered
+    })
+  }, [currentPatternStep, matchingBraces, script, story, transportBars])
   const sceneRef = useRef(scene)
   const activeInfo = activeCommand ? commandInfo[activeCommand] : null
   const completionContext = useMemo(() => {
@@ -1691,6 +1764,52 @@ function App() {
     })
   }
 
+  const handleStructuredEditorKeys = (
+    event: ReactKeyboardEvent<HTMLTextAreaElement>,
+    value: string,
+    setValue: (nextValue: string) => void,
+  ) => {
+    const editor = event.currentTarget
+    const selectionStart = editor.selectionStart
+    const selectionEnd = editor.selectionEnd
+
+    if (event.key === 'Tab') {
+      event.preventDefault()
+      const { nextValue, nextCursor } = insertEditorText(value, selectionStart, selectionEnd, '  ')
+      setValue(nextValue)
+      requestAnimationFrame(() => {
+        editor.focus()
+        editor.setSelectionRange(nextCursor, nextCursor)
+        setCursorPosition(nextCursor)
+      })
+      return true
+    }
+
+    if (event.key === 'Enter') {
+      const beforeCursor = value.slice(0, selectionStart)
+      const lineStart = beforeCursor.lastIndexOf('\n') + 1
+      const currentLine = value.slice(lineStart, selectionStart)
+      const baseIndent = getLineIndent(currentLine)
+      const trimmedLine = currentLine.trimEnd()
+      const nextChar = value[selectionStart]
+      const indentUnit = trimmedLine.endsWith('{') ? '  ' : ''
+      const closingAdjustment = nextChar === '}' ? baseIndent.slice(0, Math.max(baseIndent.length - 2, 0)) : baseIndent
+
+      event.preventDefault()
+      const insertion = `\n${closingAdjustment}${indentUnit}`
+      const { nextValue, nextCursor } = insertEditorText(value, selectionStart, selectionEnd, insertion)
+      setValue(nextValue)
+      requestAnimationFrame(() => {
+        editor.focus()
+        editor.setSelectionRange(nextCursor, nextCursor)
+        setCursorPosition(nextCursor)
+      })
+      return true
+    }
+
+    return false
+  }
+
   const showCompletionMenu = Boolean(
     completionContext && completionOptions.length > 0 && (completionPinned || completionContext),
   )
@@ -1736,6 +1855,7 @@ function App() {
                   updateCursorContext()
                 }}
                 onClick={(event) => {
+                  setCursorPosition(event.currentTarget.selectionStart)
                   updateCursorContext()
 
                   if (!(event.metaKey || event.ctrlKey)) {
@@ -1751,37 +1871,45 @@ function App() {
                     event.preventDefault()
                   }
                 }}
-                onKeyUp={updateCursorContext}
+                onKeyUp={(event) => {
+                  setCursorPosition(event.currentTarget.selectionStart)
+                  updateCursorContext()
+                }}
                 onKeyDown={(event) => {
-                  if (!completionOptions.length) {
+                  if (completionOptions.length) {
+                    if (event.key === 'ArrowDown') {
+                      event.preventDefault()
+                      setCompletionIndex((current) =>
+                        Math.min(current + 1, completionOptions.length - 1),
+                      )
+                    }
+
+                    if (event.key === 'ArrowUp') {
+                      event.preventDefault()
+                      setCompletionIndex((current) => Math.max(current - 1, 0))
+                    }
+
+                    if (event.key === 'Tab' || event.key === 'Enter') {
+                      event.preventDefault()
+                      applyCompletion(completionOptions[completionIndex].value)
+                      return
+                    }
+
+                    if (event.key === 'Escape') {
+                      event.preventDefault()
+                      setCompletionIndex(0)
+                      return
+                    }
+                  }
+
+                  if (handleStructuredEditorKeys(event, script, setScript)) {
                     return
-                  }
-
-                  if (event.key === 'ArrowDown') {
-                    event.preventDefault()
-                    setCompletionIndex((current) =>
-                      Math.min(current + 1, completionOptions.length - 1),
-                    )
-                  }
-
-                  if (event.key === 'ArrowUp') {
-                    event.preventDefault()
-                    setCompletionIndex((current) => Math.max(current - 1, 0))
-                  }
-
-                  if (event.key === 'Tab' || event.key === 'Enter') {
-                    event.preventDefault()
-                    applyCompletion(completionOptions[completionIndex].value)
-                  }
-
-                  if (event.key === 'Escape') {
-                    event.preventDefault()
-                    setCompletionIndex(0)
                   }
                 }}
                 onScroll={syncEditorScroll}
                 onChange={(event) => {
                   setScript(event.target.value)
+                  setCursorPosition(event.target.selectionStart)
                   setActiveCommand(
                     getActiveCommandAtCursor(event.target.value, event.target.selectionStart),
                   )
@@ -1900,6 +2028,9 @@ function App() {
                   value={physicsScript}
                   onFocus={ensurePlayback}
                   onScroll={syncPhysicsScroll}
+                  onKeyDown={(event) => {
+                    handleStructuredEditorKeys(event, physicsScript, setPhysicsScript)
+                  }}
                   onChange={(event) => setPhysicsScript(event.target.value)}
                 />
               </div>

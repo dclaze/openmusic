@@ -300,6 +300,13 @@
   color: rgba(255, 255, 255, 0.42);
 }
 
+.code-punct.brace-match {
+  color: #fff6dc;
+  background: color-mix(in srgb, var(--accent-a) 24%, transparent);
+  border-radius: 8px;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent-b) 28%, transparent);
+}
+
 .code-string {
   color: #ffcf87;
 }
