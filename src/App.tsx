@@ -18,6 +18,8 @@ type Scene = {
   notes: string
   tempo: number
   synth: Waveform
+  synthMorph: number
+  synthBend: number
   pattern: Array<string | null>
   filter: number
   release: number
@@ -100,7 +102,7 @@ const defaultScript = `title("Neon Rooftop")
 notes("OpenSCAD for music: edit the scene, then perform it.")
 
 tempo(124)
-synth(sawtooth)
+synth(sawtooth, morph:0.35, bend:0.12)
 pattern("A3 - C4 E4 G4 - E4 C4")
 filter(980)
 release(0.32)
@@ -119,6 +121,8 @@ const fallbackScene: Scene = {
   notes: 'Type a music scene on the left. The preview compiles from text.',
   tempo: 120,
   synth: 'sawtooth',
+  synthMorph: 0.35,
+  synthBend: 0.12,
   pattern: ['A3', null, 'C4', 'E4', 'G4', null, 'E4', 'C4'],
   filter: 900,
   release: 0.3,
@@ -180,6 +184,39 @@ const parseCallLine = (rawLine: string) => {
   }
 }
 
+const parseNamedArgs = (value: string) => {
+  return value
+    .split(',')
+    .map((part) => part.trim())
+    .reduce<Record<string, string>>((acc, part) => {
+      const [key, ...rest] = part.split(':')
+      if (!key || rest.length === 0) {
+        return acc
+      }
+      acc[key.trim()] = rest.join(':').trim()
+      return acc
+    }, {})
+}
+
+const parseSynthArgs = (value: string) => {
+  const parts = value
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean)
+
+  const base = parts[0]
+  const named = parseNamedArgs(parts.slice(1).join(','))
+
+  return {
+    waveform:
+      base === 'sine' || base === 'square' || base === 'triangle' || base === 'sawtooth'
+        ? base
+        : fallbackScene.synth,
+    morph: clamp(Number(named.morph) || fallbackScene.synthMorph, 0, 1),
+    bend: clamp(Number(named.bend) || fallbackScene.synthBend, -1, 1),
+  }
+}
+
 const parseScript = (script: string): Scene => {
   const scene: Scene = { ...fallbackScene }
   const sections: string[] = []
@@ -203,13 +240,11 @@ const parseScript = (script: string): Scene => {
         scene.tempo = clamp(Number(rest) || scene.tempo, 60, 180)
         break
       case 'synth':
-        if (
-          rest === 'sine' ||
-          rest === 'square' ||
-          rest === 'triangle' ||
-          rest === 'sawtooth'
-        ) {
-          scene.synth = rest
+        {
+          const synthArgs = parseSynthArgs(rest)
+          scene.synth = synthArgs.waveform
+          scene.synthMorph = synthArgs.morph
+          scene.synthBend = synthArgs.bend
         }
         break
       case 'pattern':
@@ -287,7 +322,7 @@ const commandInfo: Record<string, CommandInfo> = {
   },
   synth: {
     summary: 'Chooses the oscillator shape.',
-    effect: 'This changes the harmonic color of the generated voice.',
+    effect: 'This changes the harmonic color of the generated voice. Add `morph` and `bend` to reshape the waveform.',
     options: [
       { value: 'sine', description: 'Pure and round, almost no edge.' },
       { value: 'triangle', description: 'Soft but slightly more present and airy.' },
@@ -347,6 +382,10 @@ const commandInfo: Record<string, CommandInfo> = {
 }
 
 const summarizeOptions = (command: string) => {
+  if (command === 'synth') {
+    return 'sawtooth, morph:0.35, bend:0.12  |  square, morph:0.2, bend:-0.1'
+  }
+
   const info = commandInfo[command]
   if (!info?.options?.length) {
     return ''
@@ -368,6 +407,36 @@ const replaceOrAppendCall = (source: string, command: string, value: string) => 
   }
 
   return `${source.trimEnd()}\n${replacement}`
+}
+
+const buildSynthCall = (scene: Scene) =>
+  `synth(${scene.synth}, morph:${scene.synthMorph.toFixed(2)}, bend:${scene.synthBend.toFixed(2)})`
+
+const buildCustomPartials = (scene: Scene) => {
+  const partials = Array.from({ length: 12 }, (_, index) => {
+    const harmonic = index + 1
+    const base =
+      scene.synth === 'sine'
+        ? harmonic === 1
+          ? 1
+          : 0
+        : scene.synth === 'triangle'
+          ? harmonic % 2 === 1
+            ? 1 / (harmonic * harmonic)
+            : 0
+          : scene.synth === 'square'
+            ? harmonic % 2 === 1
+              ? 1 / harmonic
+              : 0
+            : 1 / harmonic
+
+    const morphBoost = scene.synth === 'sawtooth' ? scene.synthMorph * (harmonic / 12) : scene.synthMorph * 0.35
+    const bendBias = 1 + scene.synthBend * ((harmonic - 6) / 6)
+    return clamp(base * (1 + morphBoost) * bendBias, 0, 1)
+  })
+
+  partials[0] = Math.max(partials[0], 0.8)
+  return partials
 }
 
 const quotedCommands = new Set(['title', 'notes', 'pattern'])
@@ -569,6 +638,16 @@ const FunctionViz = ({
   }
 
   if (command === 'synth') {
+    const points = Array.from({ length: 48 }, (_, index) => {
+      const x = index / 47
+      const partials = buildCustomPartials(scene)
+      let y = 0
+      partials.forEach((amplitude, harmonicIndex) => {
+        y += amplitude * Math.sin(2 * Math.PI * (harmonicIndex + 1) * x)
+      })
+      return `${(x * 100).toFixed(2)}%, ${(50 - y * 12).toFixed(2)}%`
+    }).join(', ')
+
     return (
       <div className="function-viz synth-viz" aria-hidden="true">
         <span
@@ -576,6 +655,7 @@ const FunctionViz = ({
           style={{
             transform: 'scaleY(calc(0.72 + var(--synth-level, 0) * 0.9))',
             opacity: 'calc(0.5 + var(--synth-level, 0) * 0.5)',
+            clipPath: `polygon(0 100%, ${points}, 100% 100%)`,
           }}
         ></span>
       </div>
@@ -826,7 +906,12 @@ function App() {
             replaceOrAppendCall(
               replaceOrAppendCall(current, 'release', String(clamp(scene.release + 0.18, 0.08, 1.8))),
               'synth',
-              'triangle',
+              buildSynthCall({
+                ...scene,
+                synth: 'triangle',
+                synthMorph: 0.18,
+                synthBend: -0.08,
+              }).replace(/^synth\(|\)$/g, ''),
             ),
           )
         },
@@ -1027,7 +1112,10 @@ function App() {
     Tone.Transport.bpm.rampTo(nextScene.tempo, 0.08)
     filterRef.current?.frequency.rampTo(nextScene.filter, 0.08)
     synthRef.current?.set({
-      oscillator: { type: nextScene.synth },
+      oscillator: {
+        type: 'custom',
+        partials: buildCustomPartials(nextScene),
+      },
       envelope: {
         attack: 0.02,
         decay: 0.15,
@@ -1047,7 +1135,10 @@ function App() {
     const analyser = new Tone.Analyser('waveform', 256)
     const filter = new Tone.Filter(sceneRef.current.filter, 'lowpass').toDestination()
     const synth = new Tone.PolySynth(Tone.Synth, {
-      oscillator: { type: sceneRef.current.synth },
+      oscillator: {
+        type: 'custom',
+        partials: buildCustomPartials(sceneRef.current),
+      },
       envelope: {
         attack: 0.02,
         decay: 0.15,
@@ -1177,13 +1268,17 @@ function App() {
       return
     }
 
+    const nextValue =
+      context.command === 'synth'
+        ? `${value}, morph:${scene.synthMorph.toFixed(2)}, bend:${scene.synthBend.toFixed(2)}`
+        : value
     const nextScript =
-      script.slice(0, context.replaceFrom) + value + script.slice(context.replaceTo)
+      script.slice(0, context.replaceFrom) + nextValue + script.slice(context.replaceTo)
     setScript(nextScript)
     setActiveCommand(context.command)
 
     requestAnimationFrame(() => {
-      const nextCursor = context.replaceFrom + value.length
+      const nextCursor = context.replaceFrom + nextValue.length
       editor.focus()
       editor.setSelectionRange(nextCursor, nextCursor)
       updateCursorContext()
