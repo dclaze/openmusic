@@ -1,29 +1,62 @@
 .workbench {
+  --accent-a: #ff9960;
+  --accent-b: #ffd86b;
+  --accent-c: #7a66ff;
   min-height: 100vh;
   padding: 18px;
   display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(360px, 0.85fr);
+  grid-template-columns: minmax(0, 1.08fr) minmax(380px, 0.92fr);
   gap: 18px;
 }
 
+.mood-euphoric {
+  --accent-a: #ff8b5c;
+  --accent-b: #ffe27a;
+  --accent-c: #7a5cff;
+}
+
+.mood-cinematic {
+  --accent-a: #8f7dff;
+  --accent-b: #9ed0ff;
+  --accent-c: #d07cff;
+}
+
+.mood-hypnotic {
+  --accent-a: #83a8ff;
+  --accent-b: #8e72ff;
+  --accent-c: #3f68ff;
+}
+
+.mood-warm {
+  --accent-a: #ff9960;
+  --accent-b: #ffd86b;
+  --accent-c: #ff6d55;
+}
+
 .panel {
+  position: relative;
   border: 1px solid var(--border);
-  border-radius: 28px;
+  border-radius: 30px;
   background:
-    radial-gradient(circle at top right, rgba(255, 180, 88, 0.09), transparent 28%),
-    linear-gradient(180deg, rgba(10, 13, 24, 0.96), rgba(6, 8, 15, 0.98));
-  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.32);
+    radial-gradient(circle at top right, color-mix(in srgb, var(--accent-a) 18%, transparent), transparent 30%),
+    radial-gradient(circle at bottom left, color-mix(in srgb, var(--accent-c) 14%, transparent), transparent 28%),
+    linear-gradient(180deg, rgba(10, 13, 24, 0.96), rgba(6, 8, 15, 0.99));
+  box-shadow: 0 20px 42px rgba(0, 0, 0, 0.34);
 }
 
 .editor-panel,
 .scene-panel,
 .side-panel {
-  padding: 20px;
+  padding: 22px;
+}
+
+.preview-panel,
+.preview-stack {
+  display: grid;
+  gap: 18px;
 }
 
 .preview-panel {
-  display: grid;
-  gap: 18px;
   grid-template-rows: minmax(0, 1fr) auto;
 }
 
@@ -46,16 +79,18 @@
 .eyebrow,
 .mini-label {
   display: inline-block;
-  font-size: 0.75rem;
+  font-size: 0.74rem;
   text-transform: uppercase;
-  letter-spacing: 0.18em;
+  letter-spacing: 0.2em;
   color: var(--muted);
 }
 
 .supporting-copy,
 .notes,
+.thought-card p,
+.diagnostic-card p,
 .help-block p,
-.scene-card p {
+.suggestion-card p {
   color: var(--copy);
 }
 
@@ -65,9 +100,11 @@
   display: grid;
   grid-template-columns: 64px minmax(0, 1fr);
   border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 22px;
+  border-radius: 24px;
   overflow: hidden;
-  background: rgba(4, 7, 15, 0.96);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.025), transparent 16%),
+    rgba(4, 7, 15, 0.96);
 }
 
 .gutter,
@@ -75,7 +112,7 @@
   margin: 0;
   padding: 18px 18px 18px 0;
   font:
-    500 0.98rem/1.7 'IBM Plex Mono',
+    500 0.98rem/1.72 'IBM Plex Mono',
     'SFMono-Regular',
     monospace;
   white-space: pre;
@@ -92,28 +129,29 @@
 .code-editor {
   border: 0;
   resize: none;
-  color: #fff2df;
+  color: #fff1de;
   background: transparent;
   outline: none;
 }
 
 .command-strip,
 .digest-row,
-.scene-grid,
-.sections-list {
+.narrative-grid,
+.suggestion-list,
+.diagnostic-list,
+.section-atlas {
   display: grid;
   gap: 10px;
 }
 
 .command-strip {
   margin-top: 14px;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
 }
 
 .command-strip span,
-.digest-row span,
 .status-pill,
-.section-row span {
+.section-node span {
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.08);
   color: var(--muted);
@@ -122,16 +160,39 @@
 
 .status-pill {
   font-size: 0.86rem;
+  text-transform: capitalize;
 }
 
 .status-pill.live {
-  background: rgba(255, 137, 90, 0.18);
-  color: #ffd5c1;
+  background: color-mix(in srgb, var(--accent-a) 24%, transparent);
+  color: #fff0db;
 }
 
 .digest-row {
   margin: 16px 0;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.genome-chip,
+.thought-card,
+.diagnostic-card,
+.help-block,
+.section-node {
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 18px;
+  padding: 14px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.genome-chip {
+  min-height: 74px;
+}
+
+.genome-chip strong,
+.suggestion-card strong {
+  display: block;
+  margin-top: 8px;
+  color: var(--text);
 }
 
 .visualizer {
@@ -142,37 +203,50 @@
   background: rgba(255, 255, 255, 0.03);
 }
 
-.scene-grid {
+.narrative-grid {
   margin-top: 16px;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
-.scene-card,
-.help-block,
-.section-row {
+.suggestion-card {
+  text-align: left;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 18px;
   padding: 14px;
   background: rgba(255, 255, 255, 0.04);
+  color: inherit;
+  cursor: pointer;
 }
 
-.sections-list {
+.suggestion-card:hover {
+  border-color: color-mix(in srgb, var(--accent-a) 40%, rgba(255, 255, 255, 0.08));
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.diagnostic-info {
+  border-color: rgba(120, 200, 255, 0.22);
+}
+
+.diagnostic-warn {
+  border-color: rgba(255, 160, 107, 0.28);
+}
+
+.section-atlas {
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
   margin: 16px 0;
 }
 
-.section-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
+.section-node {
+  display: grid;
+  gap: 10px;
 }
 
-.section-row span {
-  min-width: 46px;
-  text-align: center;
+.section-node span {
+  width: fit-content;
 }
 
 .help-block {
-  margin-top: 14px;
+  margin-top: 2px;
 }
 
 button {
@@ -182,11 +256,19 @@ button {
   font: inherit;
   font-weight: 600;
   cursor: pointer;
+  transition:
+    transform 160ms ease,
+    background 160ms ease,
+    border-color 160ms ease;
+}
+
+button:hover {
+  transform: translateY(-1px);
 }
 
 button.primary {
   color: #291300;
-  background: linear-gradient(135deg, #ffe07d, #ff9960);
+  background: linear-gradient(135deg, var(--accent-b), var(--accent-a));
 }
 
 button.secondary {
@@ -194,7 +276,7 @@ button.secondary {
   background: rgba(255, 255, 255, 0.08);
 }
 
-@media (max-width: 1024px) {
+@media (max-width: 1100px) {
   .workbench {
     grid-template-columns: 1fr;
     padding: 12px;
@@ -204,13 +286,14 @@ button.secondary {
     min-height: 58vh;
   }
 
-  .scene-grid {
-    grid-template-columns: 1fr;
-  }
-
   .panel-topline,
   .transport {
     flex-direction: column;
     align-items: stretch;
+  }
+
+  .digest-row,
+  .narrative-grid {
+    grid-template-columns: 1fr;
   }
 }
