@@ -68,6 +68,13 @@ type StoryChoice = {
   action: () => void
 }
 
+type CompletionContext = {
+  command: string
+  query: string
+  replaceFrom: number
+  replaceTo: number
+}
+
 const demoTracks: Record<string, Track> = {
   midnight: {
     id: 'midnight',
@@ -378,6 +385,45 @@ const getActiveCommandAtCursor = (source: string, cursor: number) => {
   return knownCommands.has(command) ? command : ''
 }
 
+const getCompletionContextAtCursor = (
+  source: string,
+  cursor: number,
+): CompletionContext | null => {
+  const lineStart = source.lastIndexOf('\n', Math.max(0, cursor - 1)) + 1
+  const nextBreak = source.indexOf('\n', cursor)
+  const lineEnd = nextBreak === -1 ? source.length : nextBreak
+  const rawLine = source.slice(lineStart, lineEnd)
+  const openParen = rawLine.indexOf('(')
+  const closeParen = rawLine.lastIndexOf(')')
+
+  if (openParen === -1) {
+    return null
+  }
+
+  const command = rawLine.slice(0, openParen).trim()
+  if (!knownCommands.has(command)) {
+    return null
+  }
+
+  const localCursor = cursor - lineStart
+  const argumentEnd = closeParen === -1 ? rawLine.length : closeParen
+  if (localCursor < openParen + 1 || localCursor > argumentEnd) {
+    return null
+  }
+
+  const argumentRaw = rawLine.slice(openParen + 1, argumentEnd)
+  const quoteOffset =
+    argumentRaw.startsWith('"') || argumentRaw.startsWith("'") ? 1 : 0
+  const query = normalizeArgument(argumentRaw).trim()
+
+  return {
+    command,
+    query,
+    replaceFrom: lineStart + openParen + 1 + quoteOffset,
+    replaceTo: lineStart + argumentEnd - quoteOffset,
+  }
+}
+
 const renderCodeLine = (rawLine: string, index: number) => {
   const trimmed = rawLine.trim()
 
@@ -555,6 +601,7 @@ function App() {
   const [script, setScript] = useState(defaultScript)
   const [isPlaying, setIsPlaying] = useState(false)
   const [activeCommand, setActiveCommand] = useState('tempo')
+  const [completionIndex, setCompletionIndex] = useState(0)
 
   const visualizerRef = useRef<HTMLCanvasElement | null>(null)
   const editorRef = useRef<HTMLTextAreaElement | null>(null)
@@ -576,6 +623,26 @@ function App() {
   )
   const sceneRef = useRef(scene)
   const activeInfo = activeCommand ? commandInfo[activeCommand] : null
+  const completionContext = useMemo(() => {
+    const editor = editorRef.current
+    if (!editor) {
+      return null
+    }
+
+    return getCompletionContextAtCursor(script, editor.selectionStart)
+  }, [script, activeCommand])
+  const completionOptions = useMemo(() => {
+    const options = completionContext
+      ? commandInfo[completionContext.command]?.options ?? []
+      : []
+
+    if (!completionContext?.query) {
+      return options
+    }
+
+    const query = completionContext.query.toLowerCase()
+    return options.filter((option) => option.value.toLowerCase().includes(query))
+  }, [completionContext])
   const storyCopy = useMemo(() => {
     const chapter =
       analysis.mood === 'euphoric'
@@ -644,6 +711,10 @@ function App() {
   useEffect(() => {
     sceneRef.current = scene
   }, [scene])
+
+  useEffect(() => {
+    setCompletionIndex(0)
+  }, [completionContext?.command, completionContext?.query])
 
   useEffect(() => {
     return () => {
@@ -894,6 +965,26 @@ function App() {
     setActiveCommand(getActiveCommandAtCursor(editor.value, editor.selectionStart))
   }
 
+  const applyCompletion = (value: string) => {
+    const editor = editorRef.current
+    const context = completionContext
+    if (!editor || !context) {
+      return
+    }
+
+    const nextScript =
+      script.slice(0, context.replaceFrom) + value + script.slice(context.replaceTo)
+    setScript(nextScript)
+    setActiveCommand(context.command)
+
+    requestAnimationFrame(() => {
+      const nextCursor = context.replaceFrom + value.length
+      editor.focus()
+      editor.setSelectionRange(nextCursor, nextCursor)
+      updateCursorContext()
+    })
+  }
+
   return (
     <main className={`workbench mood-${analysis.mood}`}>
       <section className="editor-panel panel">
@@ -925,6 +1016,33 @@ function App() {
               }}
               onClick={updateCursorContext}
               onKeyUp={updateCursorContext}
+              onKeyDown={(event) => {
+                if (!completionOptions.length) {
+                  return
+                }
+
+                if (event.key === 'ArrowDown') {
+                  event.preventDefault()
+                  setCompletionIndex((current) =>
+                    Math.min(current + 1, completionOptions.length - 1),
+                  )
+                }
+
+                if (event.key === 'ArrowUp') {
+                  event.preventDefault()
+                  setCompletionIndex((current) => Math.max(current - 1, 0))
+                }
+
+                if (event.key === 'Tab' || event.key === 'Enter') {
+                  event.preventDefault()
+                  applyCompletion(completionOptions[completionIndex].value)
+                }
+
+                if (event.key === 'Escape') {
+                  event.preventDefault()
+                  setCompletionIndex(0)
+                }
+              }}
               onScroll={syncEditorScroll}
               onChange={(event) => {
                 setScript(event.target.value)
@@ -935,6 +1053,21 @@ function App() {
             />
           </div>
         </div>
+        {completionContext && completionOptions.length > 0 ? (
+          <div className="completion-panel">
+            {completionOptions.map((option, index) => (
+              <button
+                key={`${completionContext.command}-${option.value}`}
+                className={`completion-item ${index === completionIndex ? 'active' : ''}`}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => applyCompletion(option.value)}
+              >
+                <strong>{option.value}</strong>
+                <span>{option.description}</span>
+              </button>
+            ))}
+          </div>
+        ) : null}
         {activeInfo ? (
           <div className="line-help editor-help">
             <p className="line-summary">

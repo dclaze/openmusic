@@ -271,6 +271,55 @@
   margin-left: 0;
 }
 
+.completion-panel {
+  margin-top: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 18px;
+  overflow: hidden;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.02)),
+    rgba(5, 8, 15, 0.96);
+  box-shadow: 0 16px 30px rgba(0, 0, 0, 0.28);
+}
+
+.completion-item {
+  width: 100%;
+  border-radius: 0;
+  padding: 12px 14px;
+  text-align: left;
+  background: transparent;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.completion-item:last-child {
+  border-bottom: 0;
+}
+
+.completion-item strong,
+.completion-item span {
+  display: block;
+}
+
+.completion-item strong {
+  color: #fff3e3;
+  font:
+    500 0.88rem/1.3 'IBM Plex Mono',
+    'SFMono-Regular',
+    monospace;
+  margin-bottom: 4px;
+}
+
+.completion-item span {
+  color: rgba(255, 236, 215, 0.66);
+  font-size: 0.86rem;
+  line-height: 1.35;
+}
+
+.completion-item.active,
+.completion-item:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
 .line-summary,
 .line-effect {
   margin: 0;
