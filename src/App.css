@@ -60,22 +60,6 @@
   grid-template-rows: minmax(0, 1fr) auto;
 }
 
-.panel-topline {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  align-items: start;
-}
-
-.panel-topline.compact {
-  margin-bottom: 16px;
-}
-
-.transport {
-  display: flex;
-  gap: 10px;
-}
-
 .eyebrow,
 .mini-label {
   display: inline-block;
@@ -92,6 +76,83 @@
 .help-block p,
 .suggestion-card p {
   color: var(--copy);
+}
+
+.ambient-head,
+.ambient-title,
+.ambient-meta,
+.scene-whisper,
+.side-heading {
+  display: flex;
+  align-items: center;
+}
+
+.ambient-head,
+.scene-whisper,
+.side-heading {
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.ambient-head {
+  margin-bottom: 14px;
+}
+
+.ambient-title {
+  gap: 10px;
+  min-width: 0;
+}
+
+.ambient-title p,
+.scene-whisper p {
+  margin: 0;
+  font-size: 1rem;
+  color: var(--text);
+}
+
+.ambient-meta {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ambient-meta span,
+.scene-whisper span,
+.side-heading span {
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--muted);
+  padding: 7px 11px;
+  font-size: 0.82rem;
+  text-transform: lowercase;
+}
+
+.side-heading p {
+  margin: 0;
+  color: var(--muted);
+  text-transform: lowercase;
+  letter-spacing: 0.08em;
+}
+
+.scene-whisper {
+  margin-bottom: 16px;
+}
+
+.scene-whisper p {
+  font-size: 1.05rem;
+  max-width: 42rem;
+}
+
+.status-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+  box-shadow: 0 0 0 0 rgba(255, 170, 96, 0);
+}
+
+.status-dot.live {
+  background: var(--accent-a);
+  box-shadow: 0 0 0 6px rgba(255, 170, 96, 0.12);
 }
 
 .editor-shell {
@@ -139,14 +200,10 @@
 .narrative-grid,
 .suggestion-list,
 .diagnostic-list,
-.section-atlas {
+.section-atlas,
+.pattern-ribbon {
   display: grid;
   gap: 10px;
-}
-
-.command-strip {
-  margin-top: 14px;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
 }
 
 .command-strip span,
@@ -197,7 +254,7 @@
 
 .visualizer {
   width: 100%;
-  height: 280px;
+  height: 340px;
   display: block;
   border-radius: 22px;
   background: rgba(255, 255, 255, 0.03);
@@ -206,6 +263,25 @@
 .narrative-grid {
   margin-top: 16px;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.pattern-ribbon {
+  margin-top: 14px;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+}
+
+.pattern-ribbon span {
+  height: 6px;
+  border-radius: 999px;
+  display: block;
+}
+
+.step-on {
+  background: linear-gradient(90deg, var(--accent-b), var(--accent-a));
+}
+
+.step-off {
+  background: rgba(255, 255, 255, 0.08);
 }
 
 .suggestion-card {
@@ -249,6 +325,20 @@
   margin-top: 2px;
 }
 
+.quiet-line {
+  opacity: 0.7;
+  font-size: 0.88rem;
+}
+
+.ghost-button {
+  margin-top: 6px;
+  padding: 8px 0;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 500;
+  text-transform: lowercase;
+}
+
 button {
   border: 0;
   border-radius: 999px;
@@ -286,8 +376,10 @@ button.secondary {
     min-height: 58vh;
   }
 
-  .panel-topline,
-  .transport {
+  .ambient-head,
+  .scene-whisper,
+  .side-heading,
+  .ambient-meta {
     flex-direction: column;
     align-items: stretch;
   }

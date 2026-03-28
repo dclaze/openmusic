@@ -608,19 +608,17 @@ function App() {
   return (
     <main className={`workbench mood-${analysis.mood}`}>
       <section className="editor-panel panel">
-        <div className="panel-topline">
-          <div>
-            <p className="eyebrow">Music CAD</p>
-            <h1>{scene.title}</h1>
+        <div className="ambient-head">
+          <div className="ambient-title">
+            <span className={`status-dot ${isPlaying ? 'live' : ''}`}></span>
+            <p>{scene.title}</p>
           </div>
-          <div className="transport">
-            <button className="secondary" onClick={handleStop}>
-              Stop
-            </button>
+          <div className="ambient-meta">
+            <span>{scene.tempo} BPM</span>
+            <span>{analysis.mood}</span>
+            <span>{scene.synth}</span>
           </div>
         </div>
-
-        <p className="supporting-copy">{analysis.intent}</p>
 
         <div className="editor-shell">
           <pre className="gutter" aria-hidden="true">
@@ -636,26 +634,22 @@ function App() {
           />
         </div>
 
-        <div className="command-strip">
-          {['tempo 128', 'synth triangle', 'pattern A3 - C4 E4', 'deckA demo:midnight', 'visuals prism laser'].map(
-            (command) => (
-              <span key={command}>`{command}`</span>
-            ),
-          )}
+        <div className="pattern-ribbon" aria-hidden="true">
+          {scene.pattern.map((step, index) => (
+            <span
+              key={`${step ?? 'rest'}-${index}`}
+              className={step ? 'step-on' : 'step-off'}
+            />
+          ))}
         </div>
       </section>
 
       <section className="preview-panel">
         <article className="panel scene-panel">
-          <div className="panel-topline compact">
-            <div>
-              <p className="eyebrow">Compiler Brain</p>
-              <h2>Live Inference</h2>
-            </div>
-            <div className={`status-pill ${isPlaying ? 'live' : ''}`}>{analysis.mood}</div>
+          <div className="scene-whisper">
+            <p>{analysis.intent}</p>
+            <span>{status}</span>
           </div>
-
-          <p className="notes">{scene.notes}</p>
 
           <div className="digest-row">
             {analysis.genome.map((entry) => (
@@ -671,7 +665,6 @@ function App() {
           <div className="narrative-grid">
             {analysis.narrative.map((line) => (
               <div key={line} className="thought-card">
-                <span className="mini-label">Read</span>
                 <p>{line}</p>
               </div>
             ))}
@@ -680,12 +673,9 @@ function App() {
 
         <div className="preview-stack">
           <article className="panel side-panel">
-            <div className="panel-topline compact">
-              <div>
-                <p className="eyebrow">Generated Guidance</p>
-                <h2>Next Moves</h2>
-              </div>
-              <div className="status-pill">{analysis.complexity}</div>
+            <div className="side-heading">
+              <p>suggestions</p>
+              <span>{analysis.complexity}</span>
             </div>
 
             <div className="suggestion-list">
@@ -695,14 +685,12 @@ function App() {
                   className="suggestion-card"
                   onClick={() => applySuggestion(suggestion.patch)}
                 >
-                  <span className="mini-label">{suggestion.label}</span>
                   <strong>{suggestion.patch.trim()}</strong>
                   <p>{suggestion.reason}</p>
                 </button>
               ))}
               {analysis.suggestions.length === 0 ? (
                 <div className="thought-card">
-                  <span className="mini-label">Healthy Scene</span>
                   <p>The script already has a balanced structure, clear identity, and enough contrast to perform well.</p>
                 </div>
               ) : null}
@@ -710,12 +698,9 @@ function App() {
           </article>
 
           <article className="panel side-panel">
-            <div className="panel-topline compact">
-              <div>
-                <p className="eyebrow">Diagnostics</p>
-                <h2>Compiler Notes</h2>
-              </div>
-              <div className="status-pill">{analysis.diagnostics.length}</div>
+            <div className="side-heading">
+              <p>structure</p>
+              <span>{scene.sections.length}</span>
             </div>
 
             <div className="diagnostic-list">
@@ -724,13 +709,11 @@ function App() {
                   key={diagnostic.message}
                   className={`diagnostic-card diagnostic-${diagnostic.tone}`}
                 >
-                  <span className="mini-label">{diagnostic.tone}</span>
                   <p>{diagnostic.message}</p>
                 </div>
               ))}
               {analysis.diagnostics.length === 0 ? (
                 <div className="diagnostic-card diagnostic-info">
-                  <span className="mini-label">clear</span>
                   <p>No structural warnings right now. The compiler thinks this scene is coherent.</p>
                 </div>
               ) : null}
@@ -746,12 +729,14 @@ function App() {
             </div>
 
             <div className="help-block">
-              <p className="mini-label">Runtime</p>
-              <p>{status}</p>
-              <p>
-                Commands: `title`, `notes`, `tempo`, `synth`, `pattern`, `filter`, `release`,
-                `mix`, `deckA`, `deckB`, `visuals`, `section`.
+              <p>{scene.notes}</p>
+              <p className="quiet-line">
+                `title` `notes` `tempo` `synth` `pattern` `filter` `release` `mix` `deckA`
+                `deckB` `visuals` `section`
               </p>
+              <button className="ghost-button" onClick={handleStop}>
+                hush
+              </button>
             </div>
           </article>
         </div>
