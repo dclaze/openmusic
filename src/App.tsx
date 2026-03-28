@@ -424,7 +424,11 @@ const getCompletionContextAtCursor = (
   }
 }
 
-const renderCodeLine = (rawLine: string, index: number) => {
+const renderCodeLine = (
+  rawLine: string,
+  index: number,
+  activePatternStep: number | null,
+) => {
   const trimmed = rawLine.trim()
 
   if (!trimmed) {
@@ -446,12 +450,33 @@ const renderCodeLine = (rawLine: string, index: number) => {
   const { command, value } = parseCallLine(rawLine)
   if (knownCommands.has(command)) {
     const needsQuotes = quotedCommands.has(command)
+    const isPattern = command === 'pattern'
+    const patternTokens = isPattern ? value.split(/\s+/) : []
     return (
       <div key={`code-${index}`} className="code-line">
         <span className="code-keyword">{command}</span>
         <span className="code-punct">(</span>
         {needsQuotes ? <span className="code-string">"</span> : null}
-        <span className={needsQuotes ? 'code-string' : 'code-value'}>{value}</span>
+        {isPattern ? (
+          <span className="code-pattern">
+            {patternTokens.map((token, tokenIndex) => {
+              const isActive = activePatternStep === tokenIndex
+              return (
+                <span
+                  key={`${token}-${tokenIndex}`}
+                  className={`code-pattern-token ${isActive ? 'active' : ''} ${
+                    token === '-' ? 'rest' : ''
+                  }`}
+                >
+                  {token}
+                  {tokenIndex < patternTokens.length - 1 ? ' ' : ''}
+                </span>
+              )
+            })}
+          </span>
+        ) : (
+          <span className={needsQuotes ? 'code-string' : 'code-value'}>{value}</span>
+        )}
         {needsQuotes ? <span className="code-string">"</span> : null}
         <span className="code-punct">)</span>
       </div>
@@ -668,6 +693,7 @@ function App() {
   const [activeCommand, setActiveCommand] = useState('tempo')
   const [completionIndex, setCompletionIndex] = useState(0)
   const [completionPinned, setCompletionPinned] = useState(false)
+  const [currentPatternStep, setCurrentPatternStep] = useState<number | null>(null)
 
   const visualizerRef = useRef<HTMLCanvasElement | null>(null)
   const editorRef = useRef<HTMLTextAreaElement | null>(null)
@@ -684,8 +710,11 @@ function App() {
   const scene = useMemo(() => parseScript(script), [script])
   const analysis = useMemo(() => analyzeScene(scene), [scene])
   const highlightedCode = useMemo(
-    () => script.split('\n').map((line, index) => renderCodeLine(line, index)),
-    [script],
+    () =>
+      script
+        .split('\n')
+        .map((line, index) => renderCodeLine(line, index, currentPatternStep)),
+    [currentPatternStep, script],
   )
   const sceneRef = useRef(scene)
   const activeInfo = activeCommand ? commandInfo[activeCommand] : null
@@ -941,8 +970,12 @@ function App() {
       (time, stepIndex) => {
         const liveScene = sceneRef.current
         const pattern = liveScene.pattern.length ? liveScene.pattern : [null]
-        const note = pattern[Number(stepIndex) % pattern.length]
+        const activeIndex = Number(stepIndex) % pattern.length
+        const note = pattern[activeIndex]
         synthStepRef.current += 1
+        Tone.Draw.schedule(() => {
+          setCurrentPatternStep(activeIndex)
+        }, time)
         if (note) {
           synth.triggerAttackRelease(note, '8n', time, 0.8)
         }
@@ -1015,6 +1048,13 @@ function App() {
     }
 
     syncSynthParams(scene)
+    setCurrentPatternStep((current) => {
+      if (current === null) {
+        return current
+      }
+
+      return current % Math.max(scene.pattern.length, 1)
+    })
   }, [scene])
 
   const syncEditorScroll = () => {
