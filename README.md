@@ -43,7 +43,7 @@ The target OpenMusic v0.1 direction is a more explicit model built around:
 - `scene`
 - `mutate`
 
-See [docs/OpenMusic-v0.1-spec.md](/Users/dclaze/Development/music-maker/docs/OpenMusic-v0.1-spec.md).
+See [docs/OpenMusic-v0.1-spec.md](docs/OpenMusic-v0.1-spec.md).
 
 ## Why The Architecture Is Splitting Now
 
@@ -57,7 +57,7 @@ The repo now has a dedicated `src/lang` compiler boundary so the current DSL can
 
 ## Docs
 
-- [docs/architecture-current.md](/Users/dclaze/Development/music-maker/docs/architecture-current.md)
-- [docs/architecture-target.md](/Users/dclaze/Development/music-maker/docs/architecture-target.md)
-- [docs/migration-plan-v0.1.md](/Users/dclaze/Development/music-maker/docs/migration-plan-v0.1.md)
-- [docs/OpenMusic-v0.1-spec.md](/Users/dclaze/Development/music-maker/docs/OpenMusic-v0.1-spec.md)
+- [docs/architecture-current.md](docs/architecture-current.md)
+- [docs/architecture-target.md](docs/architecture-target.md)
+- [docs/migration-plan-v0.1.md](docs/migration-plan-v0.1.md)
+- [docs/OpenMusic-v0.1-spec.md](docs/OpenMusic-v0.1-spec.md)
