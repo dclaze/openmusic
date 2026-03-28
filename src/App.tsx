@@ -504,7 +504,6 @@ const analyzeScene = (scene: Scene): Analysis => {
 function App() {
   const [script, setScript] = useState(defaultScript)
   const [isPlaying, setIsPlaying] = useState(false)
-  const [status, setStatus] = useState('Scene compiled from text. Press play when you are ready.')
   const [activeLine, setActiveLine] = useState(3)
 
   const visualizerRef = useRef<HTMLCanvasElement | null>(null)
@@ -531,12 +530,6 @@ function App() {
     nextLines.splice(index + 1, 0, { raw: '', command: '', value: '', kind: 'blank' })
     setScript(nextLines.map(rebuildScriptLine).join('\n'))
   }
-
-  useEffect(() => {
-    if (!isPlaying) {
-      setStatus(`Compiled ${scene.title}. Mood: ${analysis.mood}. Complexity: ${analysis.complexity}.`)
-    }
-  }, [analysis.complexity, analysis.mood, isPlaying, scene.title])
 
   useEffect(() => {
     return () => {
@@ -573,7 +566,7 @@ function App() {
 
       if (isPlaying || wasPlaying) {
         void audio.play().catch(() => {
-          setStatus(`Deck ${deckId} changed sources, but the browser blocked autoplay.`)
+          autoplayBlockedRef.current = true
         })
       }
     })
@@ -723,43 +716,23 @@ function App() {
         try {
           await audio.play()
         } catch {
-          setStatus(`Deck ${deckId} could not autoplay. The source may block playback or CORS.`)
+          autoplayBlockedRef.current = true
         }
       }),
     )
   }
 
-  const startScene = async (nextScene: Scene, origin: 'auto' | 'gesture') => {
+  const startScene = async (nextScene: Scene) => {
     try {
       await buildSynth(nextScene)
       await syncDeckPlayback(false)
       Tone.Transport.start()
       setIsPlaying(true)
       autoplayBlockedRef.current = false
-      setStatus(
-        origin === 'auto'
-          ? `Auto-performing ${nextScene.title}. The script is driving the booth live.`
-          : `Audio unlocked. ${nextScene.title} is now performing live.`,
-      )
     } catch {
       autoplayBlockedRef.current = true
       setIsPlaying(false)
-      setStatus('Autoplay is blocked by the browser right now. Typing or focusing the editor will retry audio automatically.')
     }
-  }
-
-  const handleStop = () => {
-    void Tone.Transport.stop()
-    ;(['A', 'B'] as DeckId[]).forEach((deckId) => {
-      const audio = deckAudioRef.current[deckId]
-      if (!audio) {
-        return
-      }
-      audio.pause()
-      audio.currentTime = 0
-    })
-    setIsPlaying(false)
-    setStatus(`Stopped ${scene.title}. Keep shaping the scene from the editor.`)
   }
 
   const ensurePlayback = () => {
@@ -767,11 +740,11 @@ function App() {
       return
     }
 
-    void startScene(scene, 'gesture')
+    void startScene(scene)
   }
 
   useEffect(() => {
-    void startScene(scene, 'auto')
+    void startScene(scene)
   }, [])
 
   useEffect(() => {
@@ -786,7 +759,6 @@ function App() {
       if (cancelled) {
         return
       }
-      setStatus(`Live updated ${scene.title}. Intent now reads as ${analysis.mood}.`)
     }
 
     void syncLiveScene()
@@ -794,10 +766,6 @@ function App() {
       cancelled = true
     }
   }, [analysis.mood, isPlaying, scene])
-
-  const applySuggestion = (patch: string) => {
-    setScript((current) => `${current.trimEnd()}${patch}`.trimStart())
-  }
 
   return (
     <main className={`workbench mood-${analysis.mood}`}>
@@ -982,100 +950,8 @@ function App() {
 
       <section className="preview-panel">
         <article className="panel scene-panel">
-          <div className="scene-whisper">
-            <p>{analysis.intent}</p>
-            <span>{status}</span>
-          </div>
-
-          <div className="digest-row">
-            {analysis.genome.map((entry) => (
-              <div key={entry.label} className="genome-chip">
-                <span className="mini-label">{entry.label}</span>
-                <strong>{entry.value}</strong>
-              </div>
-            ))}
-          </div>
-
           <canvas ref={visualizerRef} className="visualizer" />
-
-          <div className="narrative-grid">
-            {analysis.narrative.map((line) => (
-              <div key={line} className="thought-card">
-                <p>{line}</p>
-              </div>
-            ))}
-          </div>
         </article>
-
-        <div className="preview-stack">
-          <article className="panel side-panel">
-            <div className="side-heading">
-              <p>suggestions</p>
-              <span>{analysis.complexity}</span>
-            </div>
-
-            <div className="suggestion-list">
-              {analysis.suggestions.map((suggestion) => (
-                <button
-                  key={suggestion.label}
-                  className="suggestion-card"
-                  onClick={() => applySuggestion(suggestion.patch)}
-                >
-                  <strong>{suggestion.patch.trim()}</strong>
-                  <p>{suggestion.reason}</p>
-                </button>
-              ))}
-              {analysis.suggestions.length === 0 ? (
-                <div className="thought-card">
-                  <p>The script already has a balanced structure, clear identity, and enough contrast to perform well.</p>
-                </div>
-              ) : null}
-            </div>
-          </article>
-
-          <article className="panel side-panel">
-            <div className="side-heading">
-              <p>structure</p>
-              <span>{scene.sections.length}</span>
-            </div>
-
-            <div className="diagnostic-list">
-              {analysis.diagnostics.map((diagnostic) => (
-                <div
-                  key={diagnostic.message}
-                  className={`diagnostic-card diagnostic-${diagnostic.tone}`}
-                >
-                  <p>{diagnostic.message}</p>
-                </div>
-              ))}
-              {analysis.diagnostics.length === 0 ? (
-                <div className="diagnostic-card diagnostic-info">
-                  <p>No structural warnings right now. The compiler thinks this scene is coherent.</p>
-                </div>
-              ) : null}
-            </div>
-
-            <div className="section-atlas">
-              {scene.sections.map((section, index) => (
-                <div key={`${section}-${index}`} className="section-node">
-                  <span>{String(index + 1).padStart(2, '0')}</span>
-                  <strong>{section}</strong>
-                </div>
-              ))}
-            </div>
-
-            <div className="help-block">
-              <p>{scene.notes}</p>
-              <p className="quiet-line">
-                `title` `notes` `tempo` `synth` `pattern` `filter` `release` `mix` `deckA`
-                `deckB` `visuals` `section`
-              </p>
-              <button className="ghost-button" onClick={handleStop}>
-                hush
-              </button>
-            </div>
-          </article>
-        </div>
       </section>
     </main>
   )

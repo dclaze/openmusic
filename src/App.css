@@ -50,14 +50,8 @@
   padding: 22px;
 }
 
-.preview-panel,
-.preview-stack {
-  display: grid;
-  gap: 18px;
-}
-
 .preview-panel {
-  grid-template-rows: minmax(0, 1fr) auto;
+  display: block;
 }
 
 .eyebrow,
@@ -80,16 +74,12 @@
 
 .ambient-head,
 .ambient-title,
-.ambient-meta,
-.scene-whisper,
-.side-heading {
+.ambient-meta {
   display: flex;
   align-items: center;
 }
 
-.ambient-head,
-.scene-whisper,
-.side-heading {
+.ambient-head {
   justify-content: space-between;
   gap: 16px;
 }
@@ -103,8 +93,7 @@
   min-width: 0;
 }
 
-.ambient-title p,
-.scene-whisper p {
+.ambient-title p {
   margin: 0;
   font-size: 1rem;
   color: var(--text);
@@ -115,31 +104,13 @@
   flex-wrap: wrap;
 }
 
-.ambient-meta span,
-.scene-whisper span,
-.side-heading span {
+.ambient-meta span {
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.07);
   color: var(--muted);
   padding: 7px 11px;
   font-size: 0.82rem;
   text-transform: lowercase;
-}
-
-.side-heading p {
-  margin: 0;
-  color: var(--muted);
-  text-transform: lowercase;
-  letter-spacing: 0.08em;
-}
-
-.scene-whisper {
-  margin-bottom: 16px;
-}
-
-.scene-whisper p {
-  font-size: 1.05rem;
-  max-width: 42rem;
 }
 
 .status-dot {
@@ -282,74 +253,17 @@
   color: rgba(255, 255, 255, 0.52);
 }
 
-.command-strip,
-.digest-row,
-.narrative-grid,
-.suggestion-list,
-.diagnostic-list,
-.section-atlas,
 .pattern-ribbon {
   display: grid;
   gap: 10px;
 }
 
-.command-strip span,
-.status-pill,
-.section-node span {
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--muted);
-  padding: 8px 12px;
-}
-
-.status-pill {
-  font-size: 0.86rem;
-  text-transform: capitalize;
-}
-
-.status-pill.live {
-  background: color-mix(in srgb, var(--accent-a) 24%, transparent);
-  color: #fff0db;
-}
-
-.digest-row {
-  margin: 16px 0;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.genome-chip,
-.thought-card,
-.diagnostic-card,
-.help-block,
-.section-node {
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 18px;
-  padding: 14px;
-  background: rgba(255, 255, 255, 0.04);
-}
-
-.genome-chip {
-  min-height: 74px;
-}
-
-.genome-chip strong,
-.suggestion-card strong {
-  display: block;
-  margin-top: 8px;
-  color: var(--text);
-}
-
 .visualizer {
   width: 100%;
-  height: 340px;
+  height: calc(100vh - 36px);
   display: block;
   border-radius: 22px;
   background: rgba(255, 255, 255, 0.03);
-}
-
-.narrative-grid {
-  margin-top: 16px;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .pattern-ribbon {
@@ -371,60 +285,6 @@
   background: rgba(255, 255, 255, 0.08);
 }
 
-.suggestion-card {
-  text-align: left;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 18px;
-  padding: 14px;
-  background: rgba(255, 255, 255, 0.04);
-  color: inherit;
-  cursor: pointer;
-}
-
-.suggestion-card:hover {
-  border-color: color-mix(in srgb, var(--accent-a) 40%, rgba(255, 255, 255, 0.08));
-  background: rgba(255, 255, 255, 0.06);
-}
-
-.diagnostic-info {
-  border-color: rgba(120, 200, 255, 0.22);
-}
-
-.diagnostic-warn {
-  border-color: rgba(255, 160, 107, 0.28);
-}
-
-.section-atlas {
-  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
-  margin: 16px 0;
-}
-
-.section-node {
-  display: grid;
-  gap: 10px;
-}
-
-.section-node span {
-  width: fit-content;
-}
-
-.help-block {
-  margin-top: 2px;
-}
-
-.quiet-line {
-  opacity: 0.7;
-  font-size: 0.88rem;
-}
-
-.ghost-button {
-  margin-top: 6px;
-  padding: 8px 0;
-  background: transparent;
-  color: var(--muted);
-  font-weight: 500;
-  text-transform: lowercase;
-}
 
 button {
   border: 0;
@@ -469,15 +329,12 @@ button.secondary {
   }
 
   .ambient-head,
-  .scene-whisper,
-  .side-heading,
   .ambient-meta {
     flex-direction: column;
     align-items: stretch;
   }
 
-  .digest-row,
-  .narrative-grid {
-    grid-template-columns: 1fr;
+  .visualizer {
+    height: 42vh;
   }
 }
