@@ -929,7 +929,7 @@ const renderCodeLine = (
   if (knownCommands.has(command)) {
     const needsQuotes = quotedCommands.has(command)
     const isPattern = command === 'pattern'
-    const patternTokens = isPattern ? value.split(/\s+/) : []
+    const patternSegments = isPattern ? value.match(/\s+|[^\s]+/g) ?? [] : []
     const isStoryScene = command === 'scene'
     const parsedStoryScene = isStoryScene ? parseStorySceneArgs(value) : null
     return (
@@ -942,20 +942,27 @@ const renderCodeLine = (
         {needsQuotes ? <span className="code-string">"</span> : null}
         {isPattern ? (
           <span className="code-pattern">
-            {patternTokens.map((token, tokenIndex) => {
-              const isActive = activePatternStep === tokenIndex
-              return (
-                <span
-                  key={`${token}-${tokenIndex}`}
-                  className={`code-pattern-token ${isActive ? 'active' : ''} ${
-                    token === '-' ? 'rest' : ''
-                  }`}
-                >
-                  {token}
-                  {tokenIndex < patternTokens.length - 1 ? ' ' : ''}
-                </span>
-              )
-            })}
+            {(() => {
+              let noteIndex = 0
+              return patternSegments.map((segment, segmentIndex) => {
+                if (/^\s+$/.test(segment)) {
+                  return <span key={`pattern-space-${segmentIndex}`}>{segment}</span>
+                }
+
+                const isActive = activePatternStep === noteIndex
+                noteIndex += 1
+                return (
+                  <span
+                    key={`${segment}-${segmentIndex}`}
+                    className={`code-pattern-token ${isActive ? 'active' : ''} ${
+                      segment === '-' ? 'rest' : ''
+                    }`}
+                  >
+                    {segment}
+                  </span>
+                )
+              })
+            })()}
           </span>
         ) : (
           <span className={needsQuotes ? 'code-string' : 'code-value'}>{value}</span>
