@@ -1573,6 +1573,24 @@ function App() {
   }, [])
 
   useEffect(() => {
+    const unlockAudio = () => {
+      if (Tone.Transport.state === 'started' && isPlaying && !autoplayBlockedRef.current) {
+        return
+      }
+
+      void startScene(sceneRef.current)
+    }
+
+    window.addEventListener('pointerdown', unlockAudio)
+    window.addEventListener('keydown', unlockAudio)
+
+    return () => {
+      window.removeEventListener('pointerdown', unlockAudio)
+      window.removeEventListener('keydown', unlockAudio)
+    }
+  }, [isPlaying])
+
+  useEffect(() => {
     sceneRef.current = scene
     if (!engineReadyRef.current) {
       return
