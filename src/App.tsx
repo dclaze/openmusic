@@ -358,6 +358,17 @@ const describeCurrentValue = (command: string, value: string) => {
   return match?.description ?? info.effect
 }
 
+const summarizeOptions = (command: string) => {
+  const info = commandInfo[command]
+  if (!info?.options?.length) {
+    return ''
+  }
+
+  return info.options
+    .map((option) => `${option.value}: ${option.description}`)
+    .join('  ')
+}
+
 const inferMood = (scene: Scene): Mood => {
   if (scene.tempo >= 126 || scene.visuals.includes('laser')) {
     return 'euphoric'
@@ -914,22 +925,6 @@ function App() {
                             updateLine(index, { ...line, value: event.target.value })
                           }
                         />
-                        <select
-                          className="value-select"
-                          aria-label={`${line.command} presets`}
-                          value={commandOptions.includes(line.value) ? line.value : ''}
-                          onFocus={() => setActiveLine(index)}
-                          onChange={(event) =>
-                            updateLine(index, { ...line, value: event.target.value })
-                          }
-                        >
-                          <option value="">...</option>
-                          {commandOptions.map((option) => (
-                            <option key={option} value={option}>
-                              {option}
-                            </option>
-                          ))}
-                        </select>
                         <datalist id={datalistId}>
                           {commandOptions.map((option) => (
                             <option key={option} value={option} />
@@ -959,18 +954,7 @@ function App() {
                       <p className="line-summary">{info.summary}</p>
                       <p className="line-effect">{describeCurrentValue(line.command, line.value)}</p>
                       {info.options?.length ? (
-                        <div className="option-guide">
-                          {info.options.map((option) => (
-                            <button
-                              key={`${line.command}-${option.value}`}
-                              className={`option-chip ${line.value === option.value ? 'active' : ''}`}
-                              onClick={() => updateLine(index, { ...line, value: option.value })}
-                            >
-                              <strong>{option.value}</strong>
-                              <span>{option.description}</span>
-                            </button>
-                          ))}
-                        </div>
+                        <p className="line-options">try: {summarizeOptions(line.command)}</p>
                       ) : null}
                     </div>
                   ) : null}

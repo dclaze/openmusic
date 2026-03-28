@@ -193,8 +193,7 @@
 .command-input,
 .value-input,
 .comment-token,
-.blank-line-button,
-.value-select {
+.blank-line-button {
   font:
     500 0.98rem/1.72 'IBM Plex Mono',
     'SFMono-Regular',
@@ -214,7 +213,6 @@
 
 .command-input,
 .value-input,
-.value-select,
 .blank-line-button {
   border: 0;
   color: #fff1de;
@@ -228,31 +226,18 @@
 }
 
 .value-picker {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 42px;
-  gap: 8px;
-  align-items: center;
-}
-
-.value-select {
-  appearance: none;
-  color: rgba(255, 255, 255, 0.68);
-  text-align: center;
-  cursor: pointer;
+  display: block;
 }
 
 .command-input:hover,
 .value-input:hover,
-.value-select:hover,
 .command-input:focus,
-.value-input:focus,
-.value-select:focus {
+.value-input:focus {
   background: rgba(255, 255, 255, 0.03);
 }
 
 .editor-line:has(.command-input:focus),
-.editor-line:has(.value-input:focus),
-.editor-line:has(.value-select:focus) {
+.editor-line:has(.value-input:focus) {
   background: rgba(255, 255, 255, 0.03);
 }
 
@@ -290,41 +275,11 @@
   color: var(--copy);
 }
 
-.option-guide {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.option-chip {
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 14px;
-  padding: 8px 10px;
-  background: rgba(255, 255, 255, 0.03);
-  display: grid;
-  gap: 3px;
-  text-align: left;
-  min-width: 132px;
-  max-width: 220px;
-}
-
-.option-chip strong {
-  color: var(--text);
-  font:
-    500 0.82rem/1.3 'IBM Plex Mono',
-    'SFMono-Regular',
-    monospace;
-}
-
-.option-chip span {
-  color: var(--copy);
-  font-size: 0.77rem;
-  line-height: 1.35;
-}
-
-.option-chip.active {
-  border-color: color-mix(in srgb, var(--accent-a) 48%, rgba(255, 255, 255, 0.08));
-  background: color-mix(in srgb, var(--accent-a) 10%, rgba(255, 255, 255, 0.03));
+.line-options {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: rgba(255, 255, 255, 0.52);
 }
 
 .command-strip,
