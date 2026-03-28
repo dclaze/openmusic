@@ -78,6 +78,13 @@ type ProjectModel = {
   }
 }
 
+type FoldBlock = {
+  id: string
+  label: string
+  startLine: number
+  endLine: number
+}
+
 type Suggestion = {
   label: string
   patch: string
@@ -1054,6 +1061,72 @@ const formatMusicScript = (source: string) => {
     .join('\n')
 }
 
+const getFoldBlocks = (source: string) => {
+  const lines = source.split('\n')
+  const stack: Array<{ id: string; label: string; startLine: number }> = []
+  const blocks: FoldBlock[] = []
+
+  lines.forEach((rawLine, index) => {
+    const trimmed = rawLine.trim()
+    if (trimmed.endsWith('{')) {
+      const header = trimmed.slice(0, -1).trim()
+      const { command, value } = parseCallLine(header)
+      const isFoldable =
+        command === 'score' ||
+        command === 'story' ||
+        command === 'layer' ||
+        command === 'synthPhysics' ||
+        command === 'filterPhysics' ||
+        command === 'envelopePhysics'
+
+      if (isFoldable) {
+        const label = command === 'layer' || command === 'score' ? `${command}(${value})` : command === 'story' ? `story(${value})` : command
+        stack.push({
+          id: `${command}:${value || index}:${index}`,
+          label,
+          startLine: index,
+        })
+      }
+      return
+    }
+
+    if (trimmed === '}') {
+      const current = stack.pop()
+      if (current && index > current.startLine + 1) {
+        blocks.push({
+          ...current,
+          endLine: index,
+        })
+      }
+    }
+  })
+
+  return blocks
+}
+
+const getCollapsedHiddenLines = (
+  blocks: FoldBlock[],
+  collapsedBlockIds: Set<string>,
+  suspensionEnabled: boolean,
+) => {
+  const hidden = new Set<number>()
+  if (suspensionEnabled) {
+    return hidden
+  }
+
+  blocks.forEach((block) => {
+    if (!collapsedBlockIds.has(block.id)) {
+      return
+    }
+
+    for (let line = block.startLine + 1; line < block.endLine; line += 1) {
+      hidden.add(line)
+    }
+  })
+
+  return hidden
+}
+
 const getLineUsage = (
   script: string,
   scoreName: string,
@@ -1579,6 +1652,9 @@ function App() {
   const [cursorPosition, setCursorPosition] = useState(0)
   const [hoveredLineIndex, setHoveredLineIndex] = useState<number | null>(null)
   const [modifierPressed, setModifierPressed] = useState(false)
+  const [editorFocused, setEditorFocused] = useState(false)
+  const [collapsedScriptBlocks, setCollapsedScriptBlocks] = useState<Set<string>>(new Set())
+  const [collapsedPhysicsBlocks, setCollapsedPhysicsBlocks] = useState<Set<string>>(new Set())
   const [transportReadout, setTransportReadout] = useState('1:1:0')
   const [sceneEvents, setSceneEvents] = useState<Array<{ bar: number; scene: string; layer: string }>>([])
   const [completionIndex, setCompletionIndex] = useState(0)
@@ -1614,6 +1690,16 @@ function App() {
   const baseScene = project.scene
   const physics = useMemo(() => parsePhysicsScript(physicsScript), [physicsScript])
   const story = project.story
+  const scriptFoldBlocks = useMemo(() => getFoldBlocks(script), [script])
+  const physicsFoldBlocks = useMemo(() => getFoldBlocks(physicsScript), [physicsScript])
+  const hiddenScriptLines = useMemo(
+    () => getCollapsedHiddenLines(scriptFoldBlocks, collapsedScriptBlocks, editorFocused),
+    [collapsedScriptBlocks, editorFocused, scriptFoldBlocks],
+  )
+  const hiddenPhysicsLines = useMemo(
+    () => getCollapsedHiddenLines(physicsFoldBlocks, collapsedPhysicsBlocks, editorFocused),
+    [collapsedPhysicsBlocks, editorFocused, physicsFoldBlocks],
+  )
   const storyState = useMemo(() => getActiveStoryState(story, transportBars), [story, transportBars])
   const scene = useMemo(
     () => deriveSceneForStory(baseScene, storyState.activeScene, project.layers, storyState.sceneProgress),
@@ -1654,13 +1740,21 @@ function App() {
     }
   }, [project.scoreName, script, storyState])
   const highlightedPhysics = useMemo(
-    () => physicsScript.split('\n').map((line, index) => renderDefinitionLine(line, index)),
-    [physicsScript],
+    () =>
+      physicsScript
+        .split('\n')
+        .filter((_, index) => !hiddenPhysicsLines.has(index))
+        .map((line, index) => renderDefinitionLine(line, index)),
+    [hiddenPhysicsLines, physicsScript],
   )
   const highlightedCode = useMemo(() => {
     const activeStorySceneId = storyState.activeScene.id
     let lineStart = 0
-    return script.split('\n').map((line, index) => {
+    return script.split('\n').flatMap((line, index) => {
+      if (hiddenScriptLines.has(index)) {
+        lineStart += line.length + 1
+        return []
+      }
       const rendered = renderCodeLine(
         line,
         index,
@@ -1674,9 +1768,9 @@ function App() {
         lineUsage,
       )
       lineStart += line.length + 1
-      return rendered
+      return [rendered]
     })
-  }, [activeLineIndex, currentPatternStep, hoveredLineIndex, lineUsage, matchingBraces, navigableLineIndex, script, storyState.activeScene.id])
+  }, [activeLineIndex, currentPatternStep, hiddenScriptLines, hoveredLineIndex, lineUsage, matchingBraces, navigableLineIndex, script, storyState.activeScene.id])
   const sceneRef = useRef(scene)
   const activeInfo = activeCommand ? commandInfo[activeCommand] : null
   const completionContext = useMemo(() => {
@@ -2291,6 +2385,21 @@ function App() {
     })
   }
 
+  const toggleCollapsedBlock = (
+    blockId: string,
+    setCollapsed: (updater: (current: Set<string>) => Set<string>) => void,
+  ) => {
+    setCollapsed((current) => {
+      const next = new Set(current)
+      if (next.has(blockId)) {
+        next.delete(blockId)
+      } else {
+        next.add(blockId)
+      }
+      return next
+    })
+  }
+
   const handleStructuredEditorKeys = (
     event: ReactKeyboardEvent<HTMLTextAreaElement>,
     value: string,
@@ -2406,6 +2515,23 @@ function App() {
             <span className="path-chip">{`use(${project.scoreName})`}</span>
             <span className="path-chip active">{storyState.activeScene.label}</span>
           </div>
+          {scriptFoldBlocks.length ? (
+            <div className="fold-strip">
+              {scriptFoldBlocks.map((block) => {
+                const collapsed = collapsedScriptBlocks.has(block.id)
+                return (
+                  <button
+                    key={block.id}
+                    className={`fold-chip ${collapsed ? 'collapsed' : ''}`}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => toggleCollapsedBlock(block.id, setCollapsedScriptBlocks)}
+                  >
+                    {collapsed ? '▸' : '▾'} {block.label}
+                  </button>
+                )
+              })}
+            </div>
+          ) : null}
           <div ref={editorShellRef} className="editor-shell">
             <div className="editor-progress-rail" aria-hidden="true">
               <span
@@ -2431,10 +2557,12 @@ function App() {
                 spellCheck={false}
                 value={script}
                 onFocus={() => {
+                  setEditorFocused(true)
                   ensurePlayback()
                   updateCursorContext()
                 }}
                 onBlur={(event) => {
+                  setEditorFocused(false)
                   const formatted = formatMusicScript(event.target.value)
                   if (formatted !== event.target.value) {
                     setScript(formatted)
@@ -2622,6 +2750,23 @@ function App() {
               <p>Root physics</p>
               <span>These definitions shape harmonics, cutoff motion, and note contour.</span>
             </div>
+            {physicsFoldBlocks.length ? (
+              <div className="fold-strip">
+                {physicsFoldBlocks.map((block) => {
+                  const collapsed = collapsedPhysicsBlocks.has(block.id)
+                  return (
+                    <button
+                      key={block.id}
+                      className={`fold-chip ${collapsed ? 'collapsed' : ''}`}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => toggleCollapsedBlock(block.id, setCollapsedPhysicsBlocks)}
+                    >
+                      {collapsed ? '▸' : '▾'} {block.label}
+                    </button>
+                  )
+                })}
+              </div>
+            ) : null}
             <div className="editor-shell physics-shell">
               <div className="editor-canvas physics-canvas">
                 <pre ref={physicsMirrorRef} className="code-mirror" aria-hidden="true">
@@ -2632,8 +2777,12 @@ function App() {
                   className="code-textarea"
                   spellCheck={false}
                   value={physicsScript}
-                  onFocus={ensurePlayback}
+                  onFocus={() => {
+                    setEditorFocused(true)
+                    ensurePlayback()
+                  }}
                   onBlur={(event) => {
+                    setEditorFocused(false)
                     const formatted = formatMusicScript(event.target.value)
                     if (formatted !== event.target.value) {
                       setPhysicsScript(formatted)

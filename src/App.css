@@ -287,6 +287,30 @@
   gap: 8px;
 }
 
+.fold-strip {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.fold-chip {
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(255, 242, 226, 0.72);
+  font:
+    500 0.76rem/1.2 'IBM Plex Mono',
+    'SFMono-Regular',
+    monospace;
+  text-transform: lowercase;
+}
+
+.fold-chip.collapsed {
+  background: color-mix(in srgb, var(--accent-c) 12%, rgba(255, 255, 255, 0.04));
+  color: #fff5e7;
+}
+
 .path-chip {
   padding: 6px 10px;
   border-radius: 999px;
