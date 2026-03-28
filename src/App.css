@@ -170,6 +170,12 @@
   padding: 14px 10px 14px 0;
 }
 
+.editor-row {
+  display: grid;
+  gap: 4px;
+  padding: 2px 0 8px;
+}
+
 .editor-line {
   display: grid;
   grid-template-columns: 48px 120px minmax(0, 1fr);
@@ -252,6 +258,64 @@
 
 .blank-line-button:hover {
   color: var(--accent-a);
+}
+
+.line-help {
+  margin-left: 58px;
+  padding: 0 0 2px 120px;
+  display: grid;
+  gap: 6px;
+}
+
+.line-summary,
+.line-effect {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.line-summary {
+  color: rgba(255, 255, 255, 0.62);
+}
+
+.line-effect {
+  color: var(--copy);
+}
+
+.option-guide {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.option-chip {
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 14px;
+  padding: 8px 10px;
+  background: rgba(255, 255, 255, 0.03);
+  display: grid;
+  gap: 3px;
+  text-align: left;
+  min-width: 150px;
+}
+
+.option-chip strong {
+  color: var(--text);
+  font:
+    500 0.82rem/1.3 'IBM Plex Mono',
+    'SFMono-Regular',
+    monospace;
+}
+
+.option-chip span {
+  color: var(--copy);
+  font-size: 0.77rem;
+  line-height: 1.35;
+}
+
+.option-chip.active {
+  border-color: color-mix(in srgb, var(--accent-a) 48%, rgba(255, 255, 255, 0.08));
+  background: color-mix(in srgb, var(--accent-a) 10%, rgba(255, 255, 255, 0.03));
 }
 
 .command-strip,
@@ -433,6 +497,11 @@ button.secondary {
 
   .editor-shell {
     min-height: 58vh;
+  }
+
+  .line-help {
+    margin-left: 48px;
+    padding-left: 0;
   }
 
   .ambient-head,

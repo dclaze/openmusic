@@ -58,6 +58,17 @@ type ScriptLine = {
   kind: 'blank' | 'comment' | 'known' | 'free'
 }
 
+type CommandOption = {
+  value: string
+  description: string
+}
+
+type CommandInfo = {
+  summary: string
+  effect: string
+  options?: CommandOption[]
+}
+
 const demoTracks: Record<string, Track> = {
   midnight: {
     id: 'midnight',
@@ -219,6 +230,87 @@ const knownCommands = new Set([
   'section',
 ])
 
+const commandInfo: Record<string, CommandInfo> = {
+  title: {
+    summary: 'Names the scene.',
+    effect: 'Changes the identity and labeling of the current musical sketch.',
+  },
+  notes: {
+    summary: 'Describes your intent in plain language.',
+    effect: 'Helps the interface infer mood, structure, and useful suggestions.',
+  },
+  tempo: {
+    summary: 'Sets playback speed in BPM.',
+    effect: 'Lower values feel slower and heavier; higher values feel more urgent and dance-forward.',
+    options: [
+      { value: '90', description: 'Loose, head-nod, half-time energy.' },
+      { value: '110', description: 'Mid-tempo and groovy without rushing.' },
+      { value: '124', description: 'Classic house pace with room to breathe.' },
+      { value: '132', description: 'Club-forward and more driving.' },
+      { value: '140', description: 'Fast, tense, and peak-energy.' },
+    ],
+  },
+  synth: {
+    summary: 'Chooses the oscillator shape.',
+    effect: 'This changes the harmonic color of the generated voice.',
+    options: [
+      { value: 'sine', description: 'Pure and round, almost no edge.' },
+      { value: 'triangle', description: 'Soft but slightly more present and airy.' },
+      { value: 'sawtooth', description: 'Bright, buzzy, and classic synth-forward.' },
+      { value: 'square', description: 'Hollow, punchy, and more rigid or mechanical.' },
+    ],
+  },
+  pattern: {
+    summary: 'Defines the repeating note phrase.',
+    effect: '`-` means rest. More filled steps create denser motion and more visual energy.',
+  },
+  filter: {
+    summary: 'Sets the lowpass cutoff frequency.',
+    effect: 'Lower values sound darker and muffled; higher values feel brighter and more open.',
+  },
+  release: {
+    summary: 'Controls how long notes ring out after release.',
+    effect: 'Short release feels tight and percussive; long release feels smeared and cinematic.',
+  },
+  mix: {
+    summary: 'Crossfades between deck A and deck B.',
+    effect: '`0` leans hard to A, `100` leans hard to B, `50` keeps them centered.',
+  },
+  deckA: {
+    summary: 'Assigns the audio source for deck A.',
+    effect: 'Changing this swaps the left-side loop source.',
+    options: [
+      { value: 'demo:midnight', description: 'Steady and nocturnal, good base energy.' },
+      { value: 'demo:bloom', description: 'Lighter and more open, useful contrast.' },
+      { value: 'demo:skyline', description: 'Brighter and more elevated, good for lift.' },
+    ],
+  },
+  deckB: {
+    summary: 'Assigns the audio source for deck B.',
+    effect: 'Changing this swaps the right-side loop source.',
+    options: [
+      { value: 'demo:midnight', description: 'Steady and nocturnal, good base energy.' },
+      { value: 'demo:bloom', description: 'Lighter and more open, useful contrast.' },
+      { value: 'demo:skyline', description: 'Brighter and more elevated, good for lift.' },
+    ],
+  },
+  visuals: {
+    summary: 'Feeds mood keywords into the visual engine.',
+    effect: 'You can combine words here; different terms shift the stage look and perceived energy.',
+    options: [
+      { value: 'prism', description: 'Refraction, split light, and color spread.' },
+      { value: 'laser', description: 'Sharper lines and more peak-time intensity.' },
+      { value: 'bloom', description: 'Softer glow and warmer halos.' },
+      { value: 'mist', description: 'Diffuse atmosphere and softer edges.' },
+      { value: 'tunnel', description: 'Forward motion and club-like depth.' },
+    ],
+  },
+  section: {
+    summary: 'Names a structural moment in the arrangement.',
+    effect: 'Sections help the system understand progression instead of just repetition.',
+  },
+}
+
 const parseScriptLines = (script: string): ScriptLine[] =>
   script.split('\n').map((raw) => {
     const trimmed = raw.trim()
@@ -251,6 +343,19 @@ const rebuildScriptLine = (line: ScriptLine) => {
   }
 
   return line.value ? `${line.command} ${line.value}` : line.command
+}
+
+const getCommandOptions = (command: string): string[] =>
+  commandInfo[command]?.options?.map((option) => option.value) ?? []
+
+const describeCurrentValue = (command: string, value: string) => {
+  const info = commandInfo[command]
+  if (!info?.options?.length) {
+    return info?.effect ?? ''
+  }
+
+  const match = info.options.find((option) => option.value === value)
+  return match?.description ?? info.effect
 }
 
 const inferMood = (scene: Scene): Mood => {
@@ -701,6 +806,7 @@ function App() {
           <div className="line-editor" onFocus={ensurePlayback}>
             {scriptLines.map((line, index) => {
               const lineNumber = `${index + 1}`.padStart(2, ' ')
+              const info = commandInfo[line.command]
 
               if (line.kind === 'blank') {
                 return (
@@ -746,50 +852,78 @@ function App() {
                 )
               }
 
-              const commandOptions =
-                line.command === 'synth'
-                  ? ['sine', 'square', 'triangle', 'sawtooth']
-                  : line.command === 'deckA' || line.command === 'deckB'
-                    ? ['demo:midnight', 'demo:bloom', 'demo:skyline']
-                    : line.command === 'visuals'
-                      ? ['prism', 'laser', 'bloom', 'mist', 'tunnel']
-                      : line.command === 'tempo'
-                        ? ['90', '110', '124', '132', '140']
-                        : []
+              const commandOptions = getCommandOptions(line.command)
 
               const datalistId = commandOptions.length
                 ? `line-options-${index}-${line.command}`
                 : undefined
 
               return (
-                <div key={`line-${index}`} className="editor-line">
-                  <span className="line-number">{lineNumber}</span>
-                  <input
-                    className="command-input"
-                    value={line.command}
-                    list="command-list"
-                    onKeyDown={(event) => {
-                      ensurePlayback()
-                      if (event.key === 'Enter') {
-                        event.preventDefault()
-                        insertBlankLine(index)
-                      }
-                    }}
-                    onChange={(event) => {
-                      const nextCommand = event.target.value
-                      updateLine(index, {
-                        ...line,
-                        command: nextCommand,
-                        kind: knownCommands.has(nextCommand) ? 'known' : 'free',
-                      })
-                    }}
-                  />
-                  {commandOptions.length > 0 ? (
-                    <div className="value-picker">
+                <div key={`line-${index}`} className="editor-row">
+                  <div className="editor-line">
+                    <span className="line-number">{lineNumber}</span>
+                    <input
+                      className="command-input"
+                      value={line.command}
+                      list="command-list"
+                      onKeyDown={(event) => {
+                        ensurePlayback()
+                        if (event.key === 'Enter') {
+                          event.preventDefault()
+                          insertBlankLine(index)
+                        }
+                      }}
+                      onChange={(event) => {
+                        const nextCommand = event.target.value
+                        updateLine(index, {
+                          ...line,
+                          command: nextCommand,
+                          kind: knownCommands.has(nextCommand) ? 'known' : 'free',
+                        })
+                      }}
+                    />
+                    {commandOptions.length > 0 ? (
+                      <div className="value-picker">
+                        <input
+                          className="value-input"
+                          value={line.value}
+                          list={datalistId}
+                          onKeyDown={(event) => {
+                            ensurePlayback()
+                            if (event.key === 'Enter') {
+                              event.preventDefault()
+                              insertBlankLine(index)
+                            }
+                          }}
+                          onChange={(event) =>
+                            updateLine(index, { ...line, value: event.target.value })
+                          }
+                        />
+                        <select
+                          className="value-select"
+                          aria-label={`${line.command} presets`}
+                          value={commandOptions.includes(line.value) ? line.value : ''}
+                          onChange={(event) =>
+                            updateLine(index, { ...line, value: event.target.value })
+                          }
+                        >
+                          <option value="">...</option>
+                          {commandOptions.map((option) => (
+                            <option key={option} value={option}>
+                              {option}
+                            </option>
+                          ))}
+                        </select>
+                        <datalist id={datalistId}>
+                          {commandOptions.map((option) => (
+                            <option key={option} value={option} />
+                          ))}
+                        </datalist>
+                      </div>
+                    ) : (
                       <input
                         className="value-input"
                         value={line.value}
-                        list={datalistId}
                         onKeyDown={(event) => {
                           ensurePlayback()
                           if (event.key === 'Enter') {
@@ -801,43 +935,28 @@ function App() {
                           updateLine(index, { ...line, value: event.target.value })
                         }
                       />
-                      <select
-                        className="value-select"
-                        aria-label={`${line.command} presets`}
-                        value={commandOptions.includes(line.value) ? line.value : ''}
-                        onChange={(event) =>
-                          updateLine(index, { ...line, value: event.target.value })
-                        }
-                      >
-                        <option value="">...</option>
-                        {commandOptions.map((option) => (
-                          <option key={option} value={option}>
-                            {option}
-                          </option>
-                        ))}
-                      </select>
-                      <datalist id={datalistId}>
-                        {commandOptions.map((option) => (
-                          <option key={option} value={option} />
-                        ))}
-                      </datalist>
+                    )}
+                  </div>
+                  {info ? (
+                    <div className="line-help">
+                      <p className="line-summary">{info.summary}</p>
+                      <p className="line-effect">{describeCurrentValue(line.command, line.value)}</p>
+                      {info.options?.length ? (
+                        <div className="option-guide">
+                          {info.options.map((option) => (
+                            <button
+                              key={`${line.command}-${option.value}`}
+                              className={`option-chip ${line.value === option.value ? 'active' : ''}`}
+                              onClick={() => updateLine(index, { ...line, value: option.value })}
+                            >
+                              <strong>{option.value}</strong>
+                              <span>{option.description}</span>
+                            </button>
+                          ))}
+                        </div>
+                      ) : null}
                     </div>
-                  ) : (
-                    <input
-                      className="value-input"
-                      value={line.value}
-                      onKeyDown={(event) => {
-                        ensurePlayback()
-                        if (event.key === 'Enter') {
-                          event.preventDefault()
-                          insertBlankLine(index)
-                        }
-                      }}
-                      onChange={(event) =>
-                        updateLine(index, { ...line, value: event.target.value })
-                      }
-                    />
-                  )}
+                  ) : null}
                 </div>
               )
             })}
