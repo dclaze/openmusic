@@ -1755,6 +1755,8 @@ function App() {
   const [collapsedPhysicsBlocks, setCollapsedPhysicsBlocks] = useState<Set<string>>(new Set())
   const [transportReadout, setTransportReadout] = useState('1:1:0')
   const [sceneEvents, setSceneEvents] = useState<Array<{ bar: number; scene: string; layer: string }>>([])
+  const [editorScrollTop, setEditorScrollTop] = useState(0)
+  const [physicsScrollTop, setPhysicsScrollTop] = useState(0)
   const [completionIndex, setCompletionIndex] = useState(0)
   const [completionPinned, setCompletionPinned] = useState(false)
   const [currentPatternStep, setCurrentPatternStep] = useState<number | null>(null)
@@ -2362,6 +2364,7 @@ function App() {
 
     mirrorRef.current.scrollTop = editorRef.current.scrollTop
     mirrorRef.current.scrollLeft = editorRef.current.scrollLeft
+    setEditorScrollTop(editorRef.current.scrollTop)
   }
 
   const syncPhysicsScroll = () => {
@@ -2371,6 +2374,7 @@ function App() {
 
     physicsMirrorRef.current.scrollTop = physicsEditorRef.current.scrollTop
     physicsMirrorRef.current.scrollLeft = physicsEditorRef.current.scrollLeft
+    setPhysicsScrollTop(physicsEditorRef.current.scrollTop)
   }
 
   const updateCursorContext = () => {
@@ -2667,6 +2671,24 @@ function App() {
               />
             </div>
             <div className="editor-canvas">
+              <div className="editor-fold-gutter" aria-hidden="true">
+                {scriptFoldBlocks.map((block) => {
+                  const collapsed = collapsedScriptBlocks.has(block.id)
+                  return (
+                    <button
+                      key={`gutter-${block.id}`}
+                      className={`gutter-fold-toggle ${collapsed ? 'collapsed' : ''}`}
+                      style={{ top: `calc(18px + ${block.startLine} * 1.72em - ${editorScrollTop}px)` }}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => toggleCollapsedBlock(block.id, setCollapsedScriptBlocks)}
+                      title={`${collapsed ? 'Expand' : 'Collapse'} ${block.label}`}
+                      aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${block.label}`}
+                    >
+                      {collapsed ? '▸' : '▾'}
+                    </button>
+                  )
+                })}
+              </div>
               <pre ref={mirrorRef} className="code-mirror" aria-hidden="true">
                 {highlightedCode}
               </pre>
@@ -2893,6 +2915,24 @@ function App() {
             ) : null}
             <div className="editor-shell physics-shell">
               <div className="editor-canvas physics-canvas">
+                <div className="editor-fold-gutter" aria-hidden="true">
+                  {physicsFoldBlocks.map((block) => {
+                    const collapsed = collapsedPhysicsBlocks.has(block.id)
+                    return (
+                      <button
+                        key={`physics-gutter-${block.id}`}
+                        className={`gutter-fold-toggle ${collapsed ? 'collapsed' : ''}`}
+                        style={{ top: `calc(18px + ${block.startLine} * 1.72em - ${physicsScrollTop}px)` }}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => toggleCollapsedBlock(block.id, setCollapsedPhysicsBlocks)}
+                        title={`${collapsed ? 'Expand' : 'Collapse'} ${block.label}`}
+                        aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${block.label}`}
+                      >
+                        {collapsed ? '▸' : '▾'}
+                      </button>
+                    )
+                  })}
+                </div>
                 <pre ref={physicsMirrorRef} className="code-mirror" aria-hidden="true">
                   {highlightedPhysics}
                 </pre>

@@ -350,10 +350,44 @@
   min-height: 70vh;
 }
 
+.editor-fold-gutter {
+  position: absolute;
+  inset: 0 auto 0 6px;
+  width: 20px;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.gutter-fold-toggle {
+  position: absolute;
+  left: 0;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 6px;
+  border: 0;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 244, 231, 0.9);
+  font:
+    700 0.82rem/1 'IBM Plex Mono',
+    'SFMono-Regular',
+    monospace;
+  pointer-events: auto;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.gutter-fold-toggle:hover {
+  background: color-mix(in srgb, var(--accent-c) 18%, rgba(255, 255, 255, 0.08));
+}
+
+.gutter-fold-toggle.collapsed {
+  background: color-mix(in srgb, var(--accent-a) 18%, rgba(255, 255, 255, 0.08));
+}
+
 .code-mirror,
 .code-textarea {
   margin: 0;
-  padding: 18px 20px 18px 30px;
+  padding: 18px 20px 18px 36px;
   width: 100%;
   min-height: 70vh;
   box-sizing: border-box;
