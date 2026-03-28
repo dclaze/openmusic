@@ -192,7 +192,6 @@ const parseScript = (script: string): Scene => {
 function App() {
   const [script, setScript] = useState(defaultScript)
   const [isPlaying, setIsPlaying] = useState(false)
-  const [scene, setScene] = useState<Scene>(parseScript(defaultScript))
   const [status, setStatus] = useState('Scene compiled from text. Press play when you are ready.')
 
   const visualizerRef = useRef<HTMLCanvasElement | null>(null)
@@ -201,6 +200,7 @@ function App() {
   const sequenceRef = useRef<Tone.Sequence<string | null> | null>(null)
   const deckAudioRef = useRef<Record<DeckId, HTMLAudioElement | null>>({ A: null, B: null })
   const synthStepRef = useRef(0)
+  const scene = useMemo(() => parseScript(script), [script])
 
   const sceneDigest = useMemo(() => {
     return [
@@ -212,17 +212,10 @@ function App() {
   }, [scene])
 
   useEffect(() => {
-    const nextScene = parseScript(script)
-    setScene(nextScene)
-  }, [script])
-
-  useEffect(() => {
-    const timeout = window.setTimeout(() => {
+    if (!isPlaying) {
       setStatus(`Compiled ${scene.title} with ${scene.sections.length} sections.`)
-    }, 120)
-
-    return () => window.clearTimeout(timeout)
-  }, [scene])
+    }
+  }, [isPlaying, scene])
 
   useEffect(() => {
     return () => {
@@ -344,7 +337,7 @@ function App() {
     return () => cancelAnimationFrame(frame)
   }, [isPlaying, scene])
 
-  const buildSynth = async () => {
+  const buildSynth = async (nextScene: Scene) => {
     await Tone.start()
 
     sequenceRef.current?.dispose()
@@ -352,14 +345,14 @@ function App() {
     filterRef.current?.dispose()
     Tone.Transport.cancel()
 
-    const filter = new Tone.Filter(scene.filter, 'lowpass').toDestination()
+    const filter = new Tone.Filter(nextScene.filter, 'lowpass').toDestination()
     const synth = new Tone.PolySynth(Tone.Synth, {
-      oscillator: { type: scene.synth },
+      oscillator: { type: nextScene.synth },
       envelope: {
         attack: 0.02,
         decay: 0.15,
         sustain: 0.42,
-        release: scene.release,
+        release: nextScene.release,
       },
       volume: -8,
     }).connect(filter)
@@ -371,26 +364,29 @@ function App() {
           synth.triggerAttackRelease(note, '8n', time, 0.8)
         }
       },
-      scene.pattern,
+      nextScene.pattern,
       '8n',
     )
 
     filterRef.current = filter
     synthRef.current = synth
     sequenceRef.current = sequence
-    Tone.Transport.bpm.value = scene.tempo
+    Tone.Transport.bpm.value = nextScene.tempo
     sequence.start(0)
   }
 
-  const handlePlay = async () => {
-    await buildSynth()
+  const syncDeckPlayback = async (shouldRestart: boolean) => {
     await Promise.all(
       (['A', 'B'] as DeckId[]).map(async (deckId) => {
         const audio = deckAudioRef.current[deckId]
         if (!audio) {
           return
         }
-        audio.currentTime = 0
+
+        if (shouldRestart) {
+          audio.currentTime = 0
+        }
+
         try {
           await audio.play()
         } catch {
@@ -398,6 +394,11 @@ function App() {
         }
       }),
     )
+  }
+
+  const handlePlay = async () => {
+    await buildSynth(scene)
+    await syncDeckPlayback(true)
 
     Tone.Transport.start()
     setIsPlaying(true)
@@ -417,6 +418,35 @@ function App() {
     setIsPlaying(false)
     setStatus(`Stopped ${scene.title}. Edit the code and compile by typing.`)
   }
+
+  useEffect(() => {
+    if (!isPlaying) {
+      return
+    }
+
+    let cancelled = false
+
+    const syncLiveScene = async () => {
+      await buildSynth(scene)
+      if (cancelled) {
+        return
+      }
+
+      await syncDeckPlayback(true)
+      if (cancelled) {
+        return
+      }
+
+      Tone.Transport.start()
+      setStatus(`Live updated ${scene.title} from the editor.`)
+    }
+
+    void syncLiveScene()
+
+    return () => {
+      cancelled = true
+    }
+  }, [isPlaying, scene])
 
   return (
     <main className="workbench">
