@@ -47,6 +47,15 @@ type StoryScene = {
   tone: string
 }
 
+type ProjectModel = {
+  scoreName: string
+  scene: Scene
+  story: {
+    title: string
+    scenes: StoryScene[]
+  }
+}
+
 type Suggestion = {
   label: string
   patch: string
@@ -115,23 +124,33 @@ const demoTracks: Record<string, Track> = {
   },
 }
 
-const defaultScript = `title("Neon Rooftop")
-notes("OpenSCAD for music: edit the scene, then perform it.")
+const defaultScript = `score(neon_rooftop) {
+  title("Neon Rooftop")
+  notes("OpenSCAD for music: edit the scene, then perform it.")
 
-tempo(124)
-synth(sawtooth, morph:0.35, bend:0.12)
-pattern("A3 - C4 E4 G4 - E4 C4")
-filter(980)
-release(0.32)
-mix(58)
+  tempo(124)
+  synth(sawtooth, morph:0.35, bend:0.12)
+  pattern("A3 - C4 E4 G4 - E4 C4")
+  filter(980)
+  release(0.32)
+  mix(58)
 
-deckA(demo:midnight)
-deckB(demo:skyline)
+  deckA(demo:midnight)
+  deckB(demo:skyline)
 
-visuals(prism)
-section(intro)
-section(drop)
-section(breakdown)`
+  visuals(prism)
+  section(intro)
+  section(drop)
+  section(breakdown)
+}
+
+story("Neon Rooftop Arc") {
+  use(neon_rooftop)
+  scene(intro, 8, ember_walk)
+  scene(lift, 8, widening_sky)
+  scene(drop, 16, ignition)
+  scene(breakdown, 8, machine_dream)
+}`
 
 const defaultPhysicsScript = `synthPhysics() {
   harmonicTilt(1.00)
@@ -147,13 +166,6 @@ filterPhysics() {
 envelopePhysics() {
   releaseScaling(1.00)
   transientSharpness(0.15)
-}`
-
-const defaultStoryScript = `story("Neon Rooftop Arc") {
-  scene(intro, 8, ember_walk)
-  scene(lift, 8, widening_sky)
-  scene(drop, 16, ignition)
-  scene(breakdown, 8, machine_dream)
 }`
 
 const fallbackScene: Scene = {
@@ -297,43 +309,81 @@ const parseStorySceneArgs = (value: string) => {
   }
 }
 
-const parseStoryScript = (script: string) => {
-  let title = 'Story Arc'
-  const scenes: StoryScene[] = []
+const extractBlock = (script: string, headerPattern: RegExp) => {
+  const lines = script.split('\n')
+  const startIndex = lines.findIndex((line) => headerPattern.test(line.trim()))
+  if (startIndex === -1) {
+    return null
+  }
 
-  script.split('\n').forEach((rawLine) => {
-    const line = rawLine.trim()
-    if (!line || line.startsWith('//') || line === '}') {
-      return
+  let depth = 0
+  const collected: string[] = []
+
+  for (let index = startIndex; index < lines.length; index += 1) {
+    const line = lines[index]
+    const trimmed = line.trim()
+    if (trimmed.endsWith('{')) {
+      depth += 1
+      if (depth === 1) {
+        continue
+      }
     }
 
-    if (line.endsWith('{')) {
-      const { command, value } = parseCallLine(line.slice(0, -1).trim())
-      if (command === 'story' && value) {
-        title = value
+    if (trimmed === '}') {
+      depth -= 1
+      if (depth === 0) {
+        break
       }
+    }
+
+    if (depth >= 1) {
+      collected.push(line)
+    }
+  }
+
+  return {
+    header: lines[startIndex].trim(),
+    body: collected.join('\n'),
+  }
+}
+
+const parseProjectScript = (script: string): ProjectModel => {
+  const scoreBlock = extractBlock(script, /^score\(/)
+  const storyBlock = extractBlock(script, /^story\(/)
+  const scoreHeader = scoreBlock ? parseCallLine(scoreBlock.header.slice(0, -1).trim()) : null
+  const storyHeader = storyBlock ? parseCallLine(storyBlock.header.slice(0, -1).trim()) : null
+
+  const parsedScene = parseScript(scoreBlock?.body ?? script)
+  const scenes: StoryScene[] = []
+  let scoreName = normalizeArgument(scoreHeader?.value ?? parsedScene.title).trim() || 'main_score'
+
+  storyBlock?.body.split('\n').forEach((rawLine) => {
+    const line = rawLine.trim()
+    if (!line || line.startsWith('//')) {
       return
     }
 
     const { command, value } = parseCallLine(line)
-    if (command === 'story' && value) {
-      title = value
-      return
+    if (command === 'use' && value) {
+      scoreName = normalizeArgument(value).trim() || scoreName
     }
-
     if (command === 'scene') {
       scenes.push(parseStorySceneArgs(value))
     }
   })
 
   return {
-    title,
-    scenes: scenes.length
-      ? scenes
-      : [
-          { id: 'intro', label: 'intro', bars: 8, tone: 'ember_walk' },
-          { id: 'drop', label: 'drop', bars: 16, tone: 'ignition' },
-        ],
+    scoreName,
+    scene: parsedScene,
+    story: {
+      title: storyHeader?.value || 'Story Arc',
+      scenes: scenes.length
+        ? scenes
+        : [
+            { id: 'intro', label: 'intro', bars: 8, tone: 'ember_walk' },
+            { id: 'drop', label: 'drop', bars: 16, tone: 'ignition' },
+          ],
+    },
   }
 }
 
@@ -439,6 +489,10 @@ const parseScript = (script: string): Scene => {
 }
 
 const knownCommands = new Set([
+  'score',
+  'story',
+  'use',
+  'scene',
   'title',
   'notes',
   'tempo',
@@ -663,6 +717,7 @@ const renderCodeLine = (
   rawLine: string,
   index: number,
   activePatternStep: number | null,
+  activeSceneId: string | null,
 ) => {
   const trimmed = rawLine.trim()
 
@@ -682,13 +737,38 @@ const renderCodeLine = (
     )
   }
 
+  if (trimmed === '{' || trimmed === '}') {
+    return (
+      <div key={`code-${index}`} className="code-line">
+        <span className="code-punct">{trimmed}</span>
+      </div>
+    )
+  }
+
+  if (trimmed.endsWith('{')) {
+    const { command, value } = parseCallLine(trimmed.slice(0, -1).trim())
+    return (
+      <div key={`code-${index}`} className="code-line">
+        <span className="code-keyword">{command}</span>
+        <span className="code-punct">(</span>
+        <span className={command === 'story' ? 'code-string' : 'code-value'}>{value}</span>
+        <span className="code-punct">) {'{'}</span>
+      </div>
+    )
+  }
+
   const { command, value } = parseCallLine(rawLine)
   if (knownCommands.has(command)) {
     const needsQuotes = quotedCommands.has(command)
     const isPattern = command === 'pattern'
     const patternTokens = isPattern ? value.split(/\s+/) : []
+    const isStoryScene = command === 'scene'
+    const parsedStoryScene = isStoryScene ? parseStorySceneArgs(value) : null
     return (
-      <div key={`code-${index}`} className="code-line">
+      <div
+        key={`code-${index}`}
+        className={`code-line ${parsedStoryScene?.id === activeSceneId ? 'story-line active' : ''}`}
+      >
         <span className="code-keyword">{command}</span>
         <span className="code-punct">(</span>
         {needsQuotes ? <span className="code-string">"</span> : null}
@@ -763,60 +843,6 @@ const renderDefinitionLine = (rawLine: string, index: number) => {
       <span className="code-punct">)</span>
     </div>
   )
-}
-
-const renderStoryLine = (rawLine: string, index: number, activeSceneId: string | null) => {
-  const trimmed = rawLine.trim()
-
-  if (!trimmed) {
-    return (
-      <div key={`story-${index}`} className="code-line">
-        <span className="code-faint">{' '}</span>
-      </div>
-    )
-  }
-
-  if (trimmed === '{' || trimmed === '}') {
-    return (
-      <div key={`story-${index}`} className="code-line">
-        <span className="code-punct">{trimmed}</span>
-      </div>
-    )
-  }
-
-  if (trimmed.endsWith('{')) {
-    const { command, value } = parseCallLine(trimmed.slice(0, -1).trim())
-    return (
-      <div key={`story-${index}`} className="code-line">
-        <span className="code-keyword">{command}</span>
-        <span className="code-punct">(</span>
-        <span className="code-string">"{value}"</span>
-        <span className="code-punct">) {'{'}</span>
-      </div>
-    )
-  }
-
-  const { command, value } = parseCallLine(rawLine)
-  if (command === 'scene') {
-    const parsed = parseStorySceneArgs(value)
-    return (
-      <div
-        key={`story-${index}`}
-        className={`code-line story-line ${parsed.id === activeSceneId ? 'active' : ''}`}
-      >
-        <span className="code-keyword">scene</span>
-        <span className="code-punct">(</span>
-        <span className="code-value">{parsed.label}</span>
-        <span className="code-punct">, </span>
-        <span className="code-value">{parsed.bars}</span>
-        <span className="code-punct">, </span>
-        <span className="code-string">{parsed.tone}</span>
-        <span className="code-punct">)</span>
-      </div>
-    )
-  }
-
-  return renderDefinitionLine(rawLine, index)
 }
 
 const FunctionViz = ({
@@ -1062,7 +1088,6 @@ const analyzeScene = (scene: Scene): Analysis => {
 function App() {
   const [script, setScript] = useState(defaultScript)
   const [physicsScript, setPhysicsScript] = useState(defaultPhysicsScript)
-  const [storyScript, setStoryScript] = useState(defaultStoryScript)
   const [isPlaying, setIsPlaying] = useState(false)
   const [activeCommand, setActiveCommand] = useState('tempo')
   const [completionIndex, setCompletionIndex] = useState(0)
@@ -1075,8 +1100,6 @@ function App() {
   const editorRef = useRef<HTMLTextAreaElement | null>(null)
   const mirrorRef = useRef<HTMLPreElement | null>(null)
   const editorShellRef = useRef<HTMLDivElement | null>(null)
-  const storyEditorRef = useRef<HTMLTextAreaElement | null>(null)
-  const storyMirrorRef = useRef<HTMLPreElement | null>(null)
   const physicsEditorRef = useRef<HTMLTextAreaElement | null>(null)
   const physicsMirrorRef = useRef<HTMLPreElement | null>(null)
   const synthRef = useRef<Tone.PolySynth | null>(null)
@@ -1095,22 +1118,16 @@ function App() {
   const deckSourceRef = useRef<Record<DeckId, string>>({ A: '', B: '' })
   const engineReadyRef = useRef(false)
 
-  const scene = useMemo(() => parseScript(script), [script])
+  const project = useMemo(() => parseProjectScript(script), [script])
+  const scene = project.scene
   const physics = useMemo(() => parsePhysicsScript(physicsScript), [physicsScript])
-  const story = useMemo(() => parseStoryScript(storyScript), [storyScript])
+  const story = project.story
   const analysis = useMemo(() => analyzeScene(scene), [scene])
-  const highlightedCode = useMemo(
-    () =>
-      script
-        .split('\n')
-        .map((line, index) => renderCodeLine(line, index, currentPatternStep)),
-    [currentPatternStep, script],
-  )
   const highlightedPhysics = useMemo(
     () => physicsScript.split('\n').map((line, index) => renderDefinitionLine(line, index)),
     [physicsScript],
   )
-  const highlightedStory = useMemo(() => {
+  const highlightedCode = useMemo(() => {
     const cumulative: Array<{ id: string; start: number; end: number }> = []
     let cursor = 0
     story.scenes.forEach((storyScene) => {
@@ -1121,10 +1138,10 @@ function App() {
       cumulative.find((entry) => transportBars >= entry.start && transportBars < entry.end)?.id ??
       story.scenes.at(-1)?.id ??
       null
-    return storyScript
+    return script
       .split('\n')
-      .map((line, index) => renderStoryLine(line, index, activeStorySceneId))
-  }, [story, storyScript, transportBars])
+      .map((line, index) => renderCodeLine(line, index, currentPatternStep, activeStorySceneId))
+  }, [currentPatternStep, script, story, transportBars])
   const sceneRef = useRef(scene)
   const activeInfo = activeCommand ? commandInfo[activeCommand] : null
   const completionContext = useMemo(() => {
@@ -1589,15 +1606,6 @@ function App() {
     physicsMirrorRef.current.scrollLeft = physicsEditorRef.current.scrollLeft
   }
 
-  const syncStoryScroll = () => {
-    if (!storyEditorRef.current || !storyMirrorRef.current) {
-      return
-    }
-
-    storyMirrorRef.current.scrollTop = storyEditorRef.current.scrollTop
-    storyMirrorRef.current.scrollLeft = storyEditorRef.current.scrollLeft
-  }
-
   const updateCursorContext = () => {
     const editor = editorRef.current
     if (!editor) {
@@ -1675,7 +1683,7 @@ function App() {
         <div className="ambient-head">
           <div className="ambient-title">
             <span className={`status-dot ${isPlaying ? 'live' : ''}`}></span>
-            <p>{scene.title}</p>
+            <p>{project.scoreName}</p>
           </div>
           <div className="ambient-meta">
             <span>{scene.tempo} BPM</span>
@@ -1692,8 +1700,8 @@ function App() {
 
         <section className="text-box">
           <div className="box-head">
-            <p>{`score("${scene.title}")`}</p>
-            <span>base layer · running live</span>
+            <p>{`use(${project.scoreName})`}</p>
+            <span>{storyCopy.prompt}</span>
           </div>
           <div ref={editorShellRef} className="editor-shell">
             <div className="editor-canvas">
@@ -1821,34 +1829,11 @@ function App() {
             ))}
           </div>
           <div className="line-help editor-help">
-            <p className="line-summary">This score keeps running while the story advances.</p>
+            <p className="line-summary">One file, one editor, reusable score block.</p>
             <p className="line-effect">
-              Think of this box as the continuous base function. The story scenes below describe
-              when we should add layers, tension, and new musical events on top of it.
+              `score(...)` defines the reusable music function, `story(...)` is the parent flow,
+              and the visuals are overlays on top of the text rather than separate editors.
             </p>
-          </div>
-        </section>
-
-        <section className="text-box story-box">
-          <div className="box-head">
-            <p>{`story("${story.title}")`}</p>
-            <span>{storyCopy.prompt}</span>
-          </div>
-          <div className="editor-shell story-shell">
-            <div className="editor-canvas story-canvas">
-              <pre ref={storyMirrorRef} className="code-mirror" aria-hidden="true">
-                {highlightedStory}
-              </pre>
-              <textarea
-                ref={storyEditorRef}
-                className="code-textarea"
-                spellCheck={false}
-                value={storyScript}
-                onFocus={ensurePlayback}
-                onScroll={syncStoryScroll}
-                onChange={(event) => setStoryScript(event.target.value)}
-              />
-            </div>
           </div>
           <div className="story-progress" aria-hidden="true">
             {story.scenes.map((storyScene) => {
@@ -1873,9 +1858,8 @@ function App() {
           <div className="line-help editor-help">
             <p className="line-summary">Each `scene(...)` is a timeline layer cue.</p>
             <p className="line-effect">
-              Right now the story tracks progression and mood. Next we can make each scene inject
-              new musical layers like extra patterns, deck changes, filter moves, or breakdown
-              behavior.
+              The next step is letting each `scene(...)` inject musical layers like extra patterns,
+              filter moves, deck emphasis, or breakdown behavior without leaving this single file.
             </p>
           </div>
         </section>

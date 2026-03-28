@@ -573,13 +573,6 @@
   gap: 10px;
 }
 
-.story-shell,
-.story-canvas,
-.story-shell .code-mirror,
-.story-shell .code-textarea {
-  min-height: 15rem;
-}
-
 .story-progress,
 .story-rail {
   display: flex;
