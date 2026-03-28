@@ -493,15 +493,9 @@ const renderCodeLine = (
 const FunctionViz = ({
   command,
   scene,
-  reactiveViz,
 }: {
   command: string
   scene: Scene
-  reactiveViz: {
-    synthLevel: number
-    deckALevel: number
-    deckBLevel: number
-  }
 }) => {
   if (command === 'pattern') {
     return (
@@ -511,7 +505,9 @@ const FunctionViz = ({
             key={`${step ?? 'rest'}-${index}`}
             className={step ? 'viz-step-on' : 'viz-step-off'}
             style={{
-              height: `${step ? 26 + reactiveViz.synthLevel * 34 + (index % 3) * 10 : 10}px`,
+              height: step
+                ? `calc(26px + var(--synth-level, 0) * 34px + ${(index % 3) * 10}px)`
+                : '10px',
             }}
           />
         ))}
@@ -527,7 +523,7 @@ const FunctionViz = ({
           className="filter-marker"
           style={{
             left: `${((scene.filter - 180) / (2400 - 180)) * 100}%`,
-            height: `${28 + reactiveViz.synthLevel * 24}px`,
+            height: 'calc(28px + var(--synth-level, 0) * 24px)',
           }}
         />
       </div>
@@ -542,7 +538,7 @@ const FunctionViz = ({
           className="release-tail"
           style={{
             width: `${20 + (scene.release / 1.8) * 80}%`,
-            opacity: 0.45 + reactiveViz.synthLevel * 0.55,
+            opacity: 'calc(0.45 + var(--synth-level, 0) * 0.55)',
           }}
         />
       </div>
@@ -555,7 +551,7 @@ const FunctionViz = ({
         <div
           style={{
             width: `${100 - scene.crossfader}%`,
-            opacity: 0.35 + reactiveViz.deckALevel * 0.9,
+            opacity: 'calc(0.35 + var(--deck-a-level, 0) * 0.9)',
           }}
         >
           A
@@ -563,7 +559,7 @@ const FunctionViz = ({
         <div
           style={{
             width: `${scene.crossfader}%`,
-            opacity: 0.35 + reactiveViz.deckBLevel * 0.9,
+            opacity: 'calc(0.35 + var(--deck-b-level, 0) * 0.9)',
           }}
         >
           B
@@ -578,8 +574,8 @@ const FunctionViz = ({
         <span
           className={`wave wave-${scene.synth}`}
           style={{
-            transform: `scaleY(${0.72 + reactiveViz.synthLevel * 0.9})`,
-            opacity: 0.5 + reactiveViz.synthLevel * 0.5,
+            transform: 'scaleY(calc(0.72 + var(--synth-level, 0) * 0.9))',
+            opacity: 'calc(0.5 + var(--synth-level, 0) * 0.5)',
           }}
         ></span>
       </div>
@@ -728,15 +724,11 @@ function App() {
   const [completionIndex, setCompletionIndex] = useState(0)
   const [completionPinned, setCompletionPinned] = useState(false)
   const [currentPatternStep, setCurrentPatternStep] = useState<number | null>(null)
-  const [reactiveViz, setReactiveViz] = useState({
-    synthLevel: 0,
-    deckALevel: 0,
-    deckBLevel: 0,
-  })
 
   const visualizerRef = useRef<HTMLCanvasElement | null>(null)
   const editorRef = useRef<HTMLTextAreaElement | null>(null)
   const mirrorRef = useRef<HTMLPreElement | null>(null)
+  const editorShellRef = useRef<HTMLDivElement | null>(null)
   const synthRef = useRef<Tone.PolySynth | null>(null)
   const filterRef = useRef<Tone.Filter | null>(null)
   const sequenceRef = useRef<Tone.Sequence<number> | null>(null)
@@ -986,12 +978,11 @@ function App() {
       const deckBLevel = readAnalyserLevel(deckAnalyserRef.current.B)
       const totalEnergy = clamp((synthLevel + deckALevel + deckBLevel) * 3.6, 0.08, 1.4)
 
-      if (frame % 4 === 0) {
-        setReactiveViz({
-          synthLevel: clamp(synthLevel * 3.2, 0, 1),
-          deckALevel: clamp(deckALevel * 3.2, 0, 1),
-          deckBLevel: clamp(deckBLevel * 3.2, 0, 1),
-        })
+      const shell = editorShellRef.current
+      if (shell) {
+        shell.style.setProperty('--synth-level', String(clamp(synthLevel * 3.2, 0, 1)))
+        shell.style.setProperty('--deck-a-level', String(clamp(deckALevel * 3.2, 0, 1)))
+        shell.style.setProperty('--deck-b-level', String(clamp(deckBLevel * 3.2, 0, 1)))
       }
 
       const bg = context.createLinearGradient(0, 0, width, height)
@@ -1218,7 +1209,7 @@ function App() {
           </div>
         </div>
 
-        <div className="editor-shell">
+        <div ref={editorShellRef} className="editor-shell">
           <div className="editor-canvas">
             <pre ref={mirrorRef} className="code-mirror" aria-hidden="true">
               {highlightedCode}
@@ -1283,9 +1274,7 @@ function App() {
               ▾
             </button>
           ) : null}
-          {activeCommand ? (
-            <FunctionViz command={activeCommand} scene={scene} reactiveViz={reactiveViz} />
-          ) : null}
+          {activeCommand ? <FunctionViz command={activeCommand} scene={scene} /> : null}
         </div>
         {showCompletionMenu ? (
           <div className="completion-panel">
