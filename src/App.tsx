@@ -4,6 +4,7 @@ import './App.css'
 
 type DeckId = 'A' | 'B'
 type Waveform = 'sine' | 'square' | 'triangle' | 'sawtooth'
+type Mood = 'euphoric' | 'hypnotic' | 'cinematic' | 'warm'
 
 type Track = {
   id: string
@@ -25,6 +26,29 @@ type Scene = {
   deckB: Track
   visuals: string
   sections: string[]
+}
+
+type Suggestion = {
+  label: string
+  patch: string
+  reason: string
+}
+
+type Diagnostic = {
+  tone: 'info' | 'warn'
+  message: string
+}
+
+type Analysis = {
+  mood: Mood
+  density: number
+  complexity: number
+  patternEntropy: number
+  intent: string
+  diagnostics: Diagnostic[]
+  suggestions: Suggestion[]
+  genome: Array<{ label: string; value: string }>
+  narrative: string[]
 }
 
 const demoTracks: Record<string, Track> = {
@@ -83,16 +107,6 @@ const fallbackScene: Scene = {
 
 const clamp = (value: number, min: number, max: number) =>
   Math.min(max, Math.max(min, value))
-
-const formatTime = (value: number) => {
-  if (!Number.isFinite(value) || value < 0) {
-    return '0:00'
-  }
-
-  const minutes = Math.floor(value / 60)
-  const seconds = Math.floor(value % 60)
-  return `${minutes}:${seconds.toString().padStart(2, '0')}`
-}
 
 const lineNumbers = (source: string) =>
   source
@@ -189,6 +203,138 @@ const parseScript = (script: string): Scene => {
   return scene
 }
 
+const inferMood = (scene: Scene): Mood => {
+  if (scene.tempo >= 126 || scene.visuals.includes('laser')) {
+    return 'euphoric'
+  }
+
+  if (scene.release >= 0.8 || scene.synth === 'triangle') {
+    return 'cinematic'
+  }
+
+  if (scene.synth === 'square' || scene.filter > 1200) {
+    return 'hypnotic'
+  }
+
+  return 'warm'
+}
+
+const analyzeScene = (scene: Scene): Analysis => {
+  const activeNotes = scene.pattern.filter(Boolean)
+  const uniqueNotes = new Set(activeNotes)
+  const density = activeNotes.length / Math.max(scene.pattern.length, 1)
+  const patternEntropy = uniqueNotes.size / Math.max(activeNotes.length, 1)
+  const complexity = clamp(
+    Math.round(
+      density * 40 +
+        patternEntropy * 30 +
+        Math.min(scene.sections.length, 5) * 8 +
+        (scene.deckA.id !== scene.deckB.id ? 10 : 0),
+    ),
+    12,
+    100,
+  )
+
+  const mood = inferMood(scene)
+  const diagnostics: Diagnostic[] = []
+  const suggestions: Suggestion[] = []
+
+  if (scene.sections.length < 3) {
+    diagnostics.push({
+      tone: 'warn',
+      message: 'The scene is structurally thin. Add more `section` blocks for a stronger performance arc.',
+    })
+    suggestions.push({
+      label: 'Add arrangement arc',
+      patch: '\nsection bridge\nsection finale',
+      reason: 'More sections help the interface generate a richer narrative and transition map.',
+    })
+  }
+
+  if (density < 0.45) {
+    diagnostics.push({
+      tone: 'info',
+      message: 'The pattern is sparse. That can feel elegant, but a denser phrase would make the booth feel more alive.',
+    })
+    suggestions.push({
+      label: 'Densify groove',
+      patch: '\npattern A3 C4 E4 G4 A4 G4 E4 C4',
+      reason: 'A denser pattern will increase visual energy and rhythmic motion.',
+    })
+  }
+
+  if (scene.notes === fallbackScene.notes) {
+    diagnostics.push({
+      tone: 'info',
+      message: 'The notes field still reads like a placeholder. Describing intent helps the UI infer mood and next moves.',
+    })
+    suggestions.push({
+      label: 'Describe the set',
+      patch: '\nnotes Late-night club pressure with a melodic lift in the drop.',
+      reason: 'The system can surface more specific guidance when the scene has clearer intent.',
+    })
+  }
+
+  if (scene.crossfader < 25 || scene.crossfader > 75) {
+    diagnostics.push({
+      tone: 'warn',
+      message: 'The mix is heavily weighted to one deck. That is dramatic, but it reduces the blend intelligence.',
+    })
+  }
+
+  if (scene.deckA.id === scene.deckB.id) {
+    suggestions.push({
+      label: 'Contrast the decks',
+      patch: '\ndeckB demo:bloom',
+      reason: 'Different source material gives the mixer a stronger identity.',
+    })
+  }
+
+  if (!scene.visuals.includes('laser') && !scene.visuals.includes('prism')) {
+    suggestions.push({
+      label: 'Push the visuals',
+      patch: '\nvisuals prism laser bloom',
+      reason: 'Richer visual keywords give the generative panels a sharper personality.',
+    })
+  }
+
+  const intent =
+    mood === 'euphoric'
+      ? 'Building a high-energy peak-time set with bright movement and forward momentum.'
+      : mood === 'cinematic'
+        ? 'Building a spacious scene with longer tails and a wider emotional frame.'
+        : mood === 'hypnotic'
+          ? 'Building a locked-in groove that favors repetition, pressure, and mechanical focus.'
+          : 'Building a warm, melodic scene with gentle drive and approachable texture.'
+
+  const narrative = [
+    `${scene.title} reads as a ${mood} piece at ${scene.tempo} BPM.`,
+    `The phrase uses ${activeNotes.length} active notes across ${scene.sections.length} named sections.`,
+    `Deck balance is ${Math.round(clamp((100 - scene.crossfader) / 50, 0, 1) * 100)} / ${Math.round(
+      clamp(scene.crossfader / 50, 0, 1) * 100,
+    )}, so the mix leans ${scene.crossfader > 55 ? 'toward B' : scene.crossfader < 45 ? 'toward A' : 'centered'}.`,
+  ]
+
+  return {
+    mood,
+    density,
+    complexity,
+    patternEntropy,
+    intent,
+    diagnostics,
+    suggestions,
+    narrative,
+    genome: [
+      { label: 'Mood', value: mood },
+      { label: 'Density', value: `${Math.round(density * 100)}%` },
+      { label: 'Complexity', value: `${complexity}` },
+      { label: 'Variation', value: `${Math.round(patternEntropy * 100)}%` },
+      { label: 'Visual DNA', value: scene.visuals || 'minimal' },
+      { label: 'Deck Pair', value: `${scene.deckA.title} / ${scene.deckB.title}` },
+    ],
+  }
+}
+
 function App() {
   const [script, setScript] = useState(defaultScript)
   const [isPlaying, setIsPlaying] = useState(false)
@@ -200,22 +346,16 @@ function App() {
   const sequenceRef = useRef<Tone.Sequence<string | null> | null>(null)
   const deckAudioRef = useRef<Record<DeckId, HTMLAudioElement | null>>({ A: null, B: null })
   const synthStepRef = useRef(0)
-  const scene = useMemo(() => parseScript(script), [script])
+  const autoplayBlockedRef = useRef(false)
 
-  const sceneDigest = useMemo(() => {
-    return [
-      `${scene.tempo} BPM`,
-      `${scene.synth} synth`,
-      `${scene.pattern.filter(Boolean).length} active notes`,
-      `${scene.visuals} visuals`,
-    ]
-  }, [scene])
+  const scene = useMemo(() => parseScript(script), [script])
+  const analysis = useMemo(() => analyzeScene(scene), [scene])
 
   useEffect(() => {
     if (!isPlaying) {
-      setStatus(`Compiled ${scene.title} with ${scene.sections.length} sections.`)
+      setStatus(`Compiled ${scene.title}. Mood: ${analysis.mood}. Complexity: ${analysis.complexity}.`)
     }
-  }, [isPlaying, scene])
+  }, [analysis.complexity, analysis.mood, isPlaying, scene.title])
 
   useEffect(() => {
     return () => {
@@ -292,16 +432,14 @@ function App() {
       context.clearRect(0, 0, width, height)
 
       const bg = context.createLinearGradient(0, 0, width, height)
-      bg.addColorStop(0, 'rgba(255, 172, 93, 0.16)')
-      bg.addColorStop(0.5, 'rgba(255, 86, 86, 0.14)')
-      bg.addColorStop(1, 'rgba(92, 72, 255, 0.16)')
+      bg.addColorStop(0, analysis.mood === 'euphoric' ? 'rgba(255, 172, 93, 0.16)' : 'rgba(123, 109, 255, 0.16)')
+      bg.addColorStop(0.5, analysis.mood === 'cinematic' ? 'rgba(132, 93, 255, 0.18)' : 'rgba(255, 86, 86, 0.14)')
+      bg.addColorStop(1, analysis.mood === 'warm' ? 'rgba(255, 138, 91, 0.18)' : 'rgba(92, 72, 255, 0.16)')
       context.fillStyle = bg
       context.fillRect(0, 0, width, height)
 
       const bars = 42
       const energy = isPlaying ? 1 : 0.34
-      const visualBias =
-        scene.visuals.includes('prism') || scene.visuals.includes('laser') ? 1.2 : 0.9
 
       for (let index = 0; index < bars; index += 1) {
         const x = (width / bars) * index
@@ -311,7 +449,7 @@ function App() {
           (Math.abs(Math.sin(phase)) * 0.45 +
             Math.abs(Math.cos(phase * 0.6 + synthStepRef.current * 0.08)) * 0.4) *
             energy *
-            visualBias *
+            (0.7 + analysis.density * 0.6) *
             patternWeight *
             height +
           14
@@ -324,18 +462,12 @@ function App() {
         context.fillRect(x + 2, height - heightValue, width / bars - 5, heightValue)
       }
 
-      context.strokeStyle = 'rgba(255,255,255,0.12)'
-      context.beginPath()
-      context.moveTo(0, height * 0.6)
-      context.lineTo(width, height * 0.6)
-      context.stroke()
-
       frame = requestAnimationFrame(draw)
     }
 
     frame = requestAnimationFrame(draw)
     return () => cancelAnimationFrame(frame)
-  }, [isPlaying, scene])
+  }, [analysis.density, analysis.mood, isPlaying, scene.pattern, scene.tempo])
 
   const buildSynth = async (nextScene: Scene) => {
     await Tone.start()
@@ -396,13 +528,23 @@ function App() {
     )
   }
 
-  const handlePlay = async () => {
-    await buildSynth(scene)
-    await syncDeckPlayback(true)
-
-    Tone.Transport.start()
-    setIsPlaying(true)
-    setStatus(`Playing ${scene.title}. Script is the source of truth.`)
+  const startScene = async (nextScene: Scene, origin: 'auto' | 'gesture') => {
+    try {
+      await buildSynth(nextScene)
+      await syncDeckPlayback(true)
+      Tone.Transport.start()
+      setIsPlaying(true)
+      autoplayBlockedRef.current = false
+      setStatus(
+        origin === 'auto'
+          ? `Auto-performing ${nextScene.title}. The script is driving the booth live.`
+          : `Audio unlocked. ${nextScene.title} is now performing live.`,
+      )
+    } catch {
+      autoplayBlockedRef.current = true
+      setIsPlaying(false)
+      setStatus('Autoplay is blocked by the browser right now. Typing or focusing the editor will retry audio automatically.')
+    }
   }
 
   const handleStop = () => {
@@ -416,8 +558,20 @@ function App() {
       audio.currentTime = 0
     })
     setIsPlaying(false)
-    setStatus(`Stopped ${scene.title}. Edit the code and compile by typing.`)
+    setStatus(`Stopped ${scene.title}. Keep shaping the scene from the editor.`)
   }
+
+  const ensurePlayback = () => {
+    if (!autoplayBlockedRef.current && isPlaying) {
+      return
+    }
+
+    void startScene(scene, 'gesture')
+  }
+
+  useEffect(() => {
+    void startScene(scene, 'auto')
+  }, [])
 
   useEffect(() => {
     if (!isPlaying) {
@@ -438,18 +592,21 @@ function App() {
       }
 
       Tone.Transport.start()
-      setStatus(`Live updated ${scene.title} from the editor.`)
+      setStatus(`Live updated ${scene.title}. Intent now reads as ${analysis.mood}.`)
     }
 
     void syncLiveScene()
-
     return () => {
       cancelled = true
     }
-  }, [isPlaying, scene])
+  }, [analysis.mood, isPlaying, scene])
+
+  const applySuggestion = (patch: string) => {
+    setScript((current) => `${current.trimEnd()}${patch}`.trimStart())
+  }
 
   return (
-    <main className="workbench">
+    <main className={`workbench mood-${analysis.mood}`}>
       <section className="editor-panel panel">
         <div className="panel-topline">
           <div>
@@ -457,18 +614,13 @@ function App() {
             <h1>{scene.title}</h1>
           </div>
           <div className="transport">
-            <button className="primary" onClick={() => void handlePlay()}>
-              Play Scene
-            </button>
             <button className="secondary" onClick={handleStop}>
               Stop
             </button>
           </div>
         </div>
 
-        <p className="supporting-copy">
-          Less dashboard, more instrument code. Edit the script and the booth recompiles itself.
-        </p>
+        <p className="supporting-copy">{analysis.intent}</p>
 
         <div className="editor-shell">
           <pre className="gutter" aria-hidden="true">
@@ -478,16 +630,18 @@ function App() {
             className="code-editor"
             spellCheck={false}
             value={script}
+            onFocus={ensurePlayback}
+            onKeyDown={ensurePlayback}
             onChange={(event) => setScript(event.target.value)}
           />
         </div>
 
         <div className="command-strip">
-          <span>`tempo 128`</span>
-          <span>`synth triangle`</span>
-          <span>`pattern A3 - C4 E4`</span>
-          <span>`deckA demo:midnight`</span>
-          <span>`deckB https://...mp3`</span>
+          {['tempo 128', 'synth triangle', 'pattern A3 - C4 E4', 'deckA demo:midnight', 'visuals prism laser'].map(
+            (command) => (
+              <span key={command}>`{command}`</span>
+            ),
+          )}
         </div>
       </section>
 
@@ -495,77 +649,112 @@ function App() {
         <article className="panel scene-panel">
           <div className="panel-topline compact">
             <div>
-              <p className="eyebrow">Compiled Scene</p>
-              <h2>Live Output</h2>
+              <p className="eyebrow">Compiler Brain</p>
+              <h2>Live Inference</h2>
             </div>
-            <div className={`status-pill ${isPlaying ? 'live' : ''}`}>
-              {isPlaying ? 'Live' : 'Idle'}
-            </div>
+            <div className={`status-pill ${isPlaying ? 'live' : ''}`}>{analysis.mood}</div>
           </div>
 
           <p className="notes">{scene.notes}</p>
 
           <div className="digest-row">
-            {sceneDigest.map((entry) => (
-              <span key={entry}>{entry}</span>
+            {analysis.genome.map((entry) => (
+              <div key={entry.label} className="genome-chip">
+                <span className="mini-label">{entry.label}</span>
+                <strong>{entry.value}</strong>
+              </div>
             ))}
           </div>
 
           <canvas ref={visualizerRef} className="visualizer" />
 
-          <div className="scene-grid">
-            <div className="scene-card">
-              <span className="mini-label">Pattern</span>
-              <strong>{scene.pattern.map((step) => step ?? '·').join(' ')}</strong>
-            </div>
-            <div className="scene-card">
-              <span className="mini-label">Deck A</span>
-              <strong>{scene.deckA.title}</strong>
-              <p>{scene.deckA.artist}</p>
-            </div>
-            <div className="scene-card">
-              <span className="mini-label">Deck B</span>
-              <strong>{scene.deckB.title}</strong>
-              <p>{scene.deckB.artist}</p>
-            </div>
-            <div className="scene-card">
-              <span className="mini-label">Mixer</span>
-              <strong>
-                {Math.round(clamp((100 - scene.crossfader) / 50, 0, 1) * 100)} /{' '}
-                {Math.round(clamp(scene.crossfader / 50, 0, 1) * 100)}
-              </strong>
-              <p>A/B blend</p>
-            </div>
-          </div>
-        </article>
-
-        <article className="panel side-panel">
-          <div className="panel-topline compact">
-            <div>
-              <p className="eyebrow">Structure</p>
-              <h2>Program Notes</h2>
-            </div>
-            <div className="status-pill">{formatTime(Tone.Transport.seconds)}</div>
-          </div>
-
-          <div className="sections-list">
-            {scene.sections.map((section, index) => (
-              <div key={`${section}-${index}`} className="section-row">
-                <span>{String(index + 1).padStart(2, '0')}</span>
-                <strong>{section}</strong>
+          <div className="narrative-grid">
+            {analysis.narrative.map((line) => (
+              <div key={line} className="thought-card">
+                <span className="mini-label">Read</span>
+                <p>{line}</p>
               </div>
             ))}
           </div>
-
-          <div className="help-block">
-            <p className="mini-label">Mini DSL</p>
-            <p>
-              Commands supported right now: `title`, `notes`, `tempo`, `synth`, `pattern`,
-              `filter`, `release`, `mix`, `deckA`, `deckB`, `visuals`, `section`.
-            </p>
-            <p>{status}</p>
-          </div>
         </article>
+
+        <div className="preview-stack">
+          <article className="panel side-panel">
+            <div className="panel-topline compact">
+              <div>
+                <p className="eyebrow">Generated Guidance</p>
+                <h2>Next Moves</h2>
+              </div>
+              <div className="status-pill">{analysis.complexity}</div>
+            </div>
+
+            <div className="suggestion-list">
+              {analysis.suggestions.map((suggestion) => (
+                <button
+                  key={suggestion.label}
+                  className="suggestion-card"
+                  onClick={() => applySuggestion(suggestion.patch)}
+                >
+                  <span className="mini-label">{suggestion.label}</span>
+                  <strong>{suggestion.patch.trim()}</strong>
+                  <p>{suggestion.reason}</p>
+                </button>
+              ))}
+              {analysis.suggestions.length === 0 ? (
+                <div className="thought-card">
+                  <span className="mini-label">Healthy Scene</span>
+                  <p>The script already has a balanced structure, clear identity, and enough contrast to perform well.</p>
+                </div>
+              ) : null}
+            </div>
+          </article>
+
+          <article className="panel side-panel">
+            <div className="panel-topline compact">
+              <div>
+                <p className="eyebrow">Diagnostics</p>
+                <h2>Compiler Notes</h2>
+              </div>
+              <div className="status-pill">{analysis.diagnostics.length}</div>
+            </div>
+
+            <div className="diagnostic-list">
+              {analysis.diagnostics.map((diagnostic) => (
+                <div
+                  key={diagnostic.message}
+                  className={`diagnostic-card diagnostic-${diagnostic.tone}`}
+                >
+                  <span className="mini-label">{diagnostic.tone}</span>
+                  <p>{diagnostic.message}</p>
+                </div>
+              ))}
+              {analysis.diagnostics.length === 0 ? (
+                <div className="diagnostic-card diagnostic-info">
+                  <span className="mini-label">clear</span>
+                  <p>No structural warnings right now. The compiler thinks this scene is coherent.</p>
+                </div>
+              ) : null}
+            </div>
+
+            <div className="section-atlas">
+              {scene.sections.map((section, index) => (
+                <div key={`${section}-${index}`} className="section-node">
+                  <span>{String(index + 1).padStart(2, '0')}</span>
+                  <strong>{section}</strong>
+                </div>
+              ))}
+            </div>
+
+            <div className="help-block">
+              <p className="mini-label">Runtime</p>
+              <p>{status}</p>
+              <p>
+                Commands: `title`, `notes`, `tempo`, `synth`, `pattern`, `filter`, `release`,
+                `mix`, `deckA`, `deckB`, `visuals`, `section`.
+              </p>
+            </div>
+          </article>
+        </div>
       </section>
     </main>
   )
