@@ -906,6 +906,18 @@ const physicsCommandTargets: Partial<Record<string, string>> = {
   release: 'envelopePhysics',
 }
 
+const getLineIndexAtCursor = (source: string, cursor: number) =>
+  source.slice(0, Math.max(cursor, 0)).split('\n').length - 1
+
+const getLineAtCursor = (source: string, cursor: number) => {
+  const lines = source.split('\n')
+  const lineIndex = getLineIndexAtCursor(source, cursor)
+  return {
+    lineIndex,
+    rawLine: lines[lineIndex] ?? '',
+  }
+}
+
 const getActiveCommandAtCursor = (source: string, cursor: number) => {
   const lineStart = source.lastIndexOf('\n', Math.max(0, cursor - 1)) + 1
   const nextBreak = source.indexOf('\n', cursor)
@@ -1049,12 +1061,22 @@ const renderCodeLine = (
   activeSceneId: string | null,
   lineStart: number,
   matchingBraces: Set<number> | null,
+  activeLineIndex: number | null,
+  hoveredLineIndex: number | null,
+  jumpableLineIndex: number | null,
 ) => {
   const trimmed = rawLine.trim()
+  const lineStateClass = [
+    index === activeLineIndex ? 'function-line active' : '',
+    index === hoveredLineIndex ? 'function-line hovered' : '',
+    index === jumpableLineIndex ? 'function-line jumpable' : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
 
   if (!trimmed) {
     return (
-      <div key={`code-${index}`} className="code-line">
+      <div key={`code-${index}`} className={`code-line ${lineStateClass}`}>
         <span className="code-faint">{' '}</span>
       </div>
     )
@@ -1062,7 +1084,7 @@ const renderCodeLine = (
 
   if (trimmed.startsWith('//')) {
     return (
-      <div key={`code-${index}`} className="code-line">
+      <div key={`code-${index}`} className={`code-line ${lineStateClass}`}>
         {renderIndent(rawLine)}
         <span className="code-comment">{rawLine}</span>
       </div>
@@ -1071,7 +1093,7 @@ const renderCodeLine = (
 
   if (trimmed === '{' || trimmed === '}') {
     return (
-      <div key={`code-${index}`} className="code-line">
+      <div key={`code-${index}`} className={`code-line ${lineStateClass}`}>
         {renderIndent(rawLine)}
         <span className={`code-punct ${matchingBraces?.has(lineStart + rawLine.indexOf(trimmed)) ? 'brace-match' : ''}`}>
           {trimmed}
@@ -1084,7 +1106,7 @@ const renderCodeLine = (
     const { command, value } = parseCallLine(trimmed.slice(0, -1).trim())
     const braceIndex = lineStart + rawLine.lastIndexOf('{')
     return (
-      <div key={`code-${index}`} className="code-line">
+      <div key={`code-${index}`} className={`code-line ${lineStateClass}`}>
         {renderIndent(rawLine)}
         <span className="code-keyword">{command}</span>
         <span className="code-punct">(</span>
@@ -1105,7 +1127,7 @@ const renderCodeLine = (
     return (
       <div
         key={`code-${index}`}
-        className={`code-line ${parsedStoryScene?.id === activeSceneId ? 'story-line active' : ''}`}
+        className={`code-line ${parsedStoryScene?.id === activeSceneId ? 'story-line active' : ''} ${lineStateClass}`}
       >
         {renderIndent(rawLine)}
         <span className="code-keyword">{command}</span>
@@ -1145,7 +1167,7 @@ const renderCodeLine = (
   }
 
   return (
-    <div key={`code-${index}`} className="code-line">
+    <div key={`code-${index}`} className={`code-line ${lineStateClass}`}>
       {renderIndent(rawLine)}
       <span className="code-plain">{rawLine}</span>
     </div>
@@ -1441,6 +1463,8 @@ function App() {
   const [isPlaying, setIsPlaying] = useState(false)
   const [activeCommand, setActiveCommand] = useState('tempo')
   const [cursorPosition, setCursorPosition] = useState(0)
+  const [hoveredLineIndex, setHoveredLineIndex] = useState<number | null>(null)
+  const [modifierPressed, setModifierPressed] = useState(false)
   const [completionIndex, setCompletionIndex] = useState(0)
   const [completionPinned, setCompletionPinned] = useState(false)
   const [currentPatternStep, setCurrentPatternStep] = useState<number | null>(null)
@@ -1480,6 +1504,19 @@ function App() {
   )
   const analysis = useMemo(() => analyzeScene(scene), [scene])
   const matchingBraces = useMemo(() => findBracePair(script, cursorPosition), [cursorPosition, script])
+  const activeLineIndex = useMemo(() => getLineIndexAtCursor(script, cursorPosition), [cursorPosition, script])
+  const navigableLineIndex = useMemo(() => {
+    const activeLine = hoveredLineIndex ?? activeLineIndex
+    if (!modifierPressed || activeLine === null) {
+      return null
+    }
+
+    const line = script.split('\n')[activeLine] ?? ''
+    const { command } = parseCallLine(line.trim())
+    return command === 'use' || command === 'scene' || Boolean(physicsCommandTargets[command])
+      ? activeLine
+      : null
+  }, [activeLineIndex, hoveredLineIndex, modifierPressed, script])
   const editorProgress = useMemo(() => {
     const lines = script.split('\n')
     const totalLines = Math.max(lines.length - 1, 1)
@@ -1510,11 +1547,14 @@ function App() {
         activeStorySceneId,
         lineStart,
         matchingBraces,
+        activeLineIndex,
+        hoveredLineIndex,
+        navigableLineIndex,
       )
       lineStart += line.length + 1
       return rendered
     })
-  }, [currentPatternStep, matchingBraces, script, storyState.activeScene.id])
+  }, [activeLineIndex, currentPatternStep, hoveredLineIndex, matchingBraces, navigableLineIndex, script, storyState.activeScene.id])
   const sceneRef = useRef(scene)
   const activeInfo = activeCommand ? commandInfo[activeCommand] : null
   const completionContext = useMemo(() => {
@@ -1630,6 +1670,24 @@ function App() {
   useEffect(() => {
     setCompletionPinned(false)
   }, [activeCommand])
+
+  useEffect(() => {
+    const handleKeyState = (event: KeyboardEvent) => {
+      setModifierPressed(event.metaKey || event.ctrlKey)
+    }
+
+    const clearKeyState = () => setModifierPressed(false)
+
+    window.addEventListener('keydown', handleKeyState)
+    window.addEventListener('keyup', handleKeyState)
+    window.addEventListener('blur', clearKeyState)
+
+    return () => {
+      window.removeEventListener('keydown', handleKeyState)
+      window.removeEventListener('keyup', handleKeyState)
+      window.removeEventListener('blur', clearKeyState)
+    }
+  }, [])
 
   useEffect(() => {
     let frame = 0
@@ -1991,38 +2049,81 @@ function App() {
     setActiveCommand(getActiveCommandAtCursor(editor.value, editor.selectionStart))
   }
 
-  const jumpToPhysicsDefinition = (command: string) => {
-    const target = physicsCommandTargets[command]
-    if (!target) {
-      return false
-    }
-
-    const definitionIndex = physicsScript.search(new RegExp(`^${target}\\(\\)\\s*\\{`, 'm'))
+  const jumpToMainDefinition = (pattern: RegExp, label: string) => {
+    const definitionIndex = script.search(pattern)
     if (definitionIndex === -1) {
       return false
     }
 
-    setShowAdvanced(true)
-
     requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        const editor = physicsEditorRef.current
-        if (!editor) {
-          return
-        }
+      const editor = editorRef.current
+      if (!editor) {
+        return
+      }
 
-        editor.focus()
-        editor.setSelectionRange(definitionIndex, definitionIndex + target.length)
+      editor.focus()
+      editor.setSelectionRange(definitionIndex, definitionIndex + label.length)
+      setCursorPosition(definitionIndex)
 
-        const lineHeight = parseFloat(window.getComputedStyle(editor).lineHeight) || 28
-        const beforeTarget = physicsScript.slice(0, definitionIndex)
-        const targetLine = beforeTarget.split('\n').length - 1
-        editor.scrollTop = Math.max(targetLine * lineHeight - lineHeight * 1.5, 0)
-        syncPhysicsScroll()
-      })
+      const lineHeight = parseFloat(window.getComputedStyle(editor).lineHeight) || 28
+      const targetLine = script.slice(0, definitionIndex).split('\n').length - 1
+      editor.scrollTop = Math.max(targetLine * lineHeight - lineHeight * 1.5, 0)
+      syncEditorScroll()
     })
 
     return true
+  }
+
+  const jumpToDefinitionAtCursor = (cursor: number) => {
+    const { rawLine } = getLineAtCursor(script, cursor)
+    const { command, value } = parseCallLine(rawLine.trim())
+
+    const physicsTarget = physicsCommandTargets[command]
+    if (physicsTarget) {
+      const definitionIndex = physicsScript.search(new RegExp(`^${physicsTarget}\\(\\)\\s*\\{`, 'm'))
+      if (definitionIndex === -1) {
+        return false
+      }
+
+      setShowAdvanced(true)
+
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          const editor = physicsEditorRef.current
+          if (!editor) {
+            return
+          }
+
+          editor.focus()
+          editor.setSelectionRange(definitionIndex, definitionIndex + physicsTarget.length)
+
+          const lineHeight = parseFloat(window.getComputedStyle(editor).lineHeight) || 28
+          const targetLine = physicsScript.slice(0, definitionIndex).split('\n').length - 1
+          editor.scrollTop = Math.max(targetLine * lineHeight - lineHeight * 1.5, 0)
+          syncPhysicsScroll()
+        })
+      })
+
+      return true
+    }
+
+    if (command === 'use') {
+      const scoreName = normalizeArgument(value)
+      return jumpToMainDefinition(
+        new RegExp(`^score\\(${scoreName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\)\\s*\\{`, 'm'),
+        scoreName,
+      )
+    }
+
+    if (command === 'scene') {
+      const sceneArgs = parseStorySceneArgs(value)
+      return jumpToMainDefinition(
+        new RegExp(`^layer\\(${sceneArgs.layer.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\)\\s*\\{`, 'm'),
+        sceneArgs.layer,
+      )
+    }
+
+    return false
   }
 
   const applyCompletion = (value: string) => {
@@ -2198,20 +2299,26 @@ function App() {
                     setScript(formatted)
                   }
                 }}
+                onMouseLeave={() => setHoveredLineIndex(null)}
+                onMouseMove={(event) => {
+                  const editor = event.currentTarget
+                  const lineHeight = parseFloat(window.getComputedStyle(editor).lineHeight) || 28
+                  const paddingTop = 18
+                  const relativeY = event.clientY - editor.getBoundingClientRect().top + editor.scrollTop - paddingTop
+                  const lineIndex = Math.max(0, Math.floor(relativeY / lineHeight))
+                  setHoveredLineIndex(lineIndex)
+                  setModifierPressed(event.metaKey || event.ctrlKey)
+                }}
                 onClick={(event) => {
                   setCursorPosition(event.currentTarget.selectionStart)
                   updateCursorContext()
+                  setModifierPressed(event.metaKey || event.ctrlKey)
 
                   if (!(event.metaKey || event.ctrlKey)) {
                     return
                   }
 
-                  const nextCommand = getActiveCommandAtCursor(
-                    event.currentTarget.value,
-                    event.currentTarget.selectionStart,
-                  )
-
-                  if (jumpToPhysicsDefinition(nextCommand)) {
+                  if (jumpToDefinitionAtCursor(event.currentTarget.selectionStart)) {
                     event.preventDefault()
                   }
                 }}
