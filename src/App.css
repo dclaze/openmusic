@@ -157,6 +157,20 @@
   text-transform: lowercase;
 }
 
+.ambient-meta .advanced-toggle {
+  padding: 7px 12px;
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(255, 243, 226, 0.82);
+  font-size: 0.8rem;
+  font-weight: 500;
+  text-transform: lowercase;
+}
+
+.ambient-meta .advanced-toggle.active {
+  background: color-mix(in srgb, var(--accent-a) 20%, rgba(255, 255, 255, 0.05));
+  color: #fff4e3;
+}
+
 .status-dot {
   width: 10px;
   height: 10px;
@@ -508,6 +522,35 @@
 .pattern-ribbon {
   display: grid;
   gap: 10px;
+}
+
+.advanced-panel {
+  margin-top: 18px;
+  display: grid;
+  gap: 12px;
+}
+
+.advanced-head {
+  display: grid;
+  gap: 4px;
+}
+
+.advanced-head p {
+  color: #fff2df;
+  font-size: 0.96rem;
+}
+
+.advanced-head span {
+  color: rgba(255, 236, 216, 0.62);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.physics-shell,
+.physics-canvas,
+.physics-shell .code-mirror,
+.physics-shell .code-textarea {
+  min-height: 17rem;
 }
 
 .visualizer {

@@ -30,6 +30,16 @@ type Scene = {
   sections: string[]
 }
 
+type PhysicsModel = {
+  harmonicTilt: number
+  bendResponse: number
+  oddEvenBias: number
+  cutoffTracking: number
+  brightnessComp: number
+  releaseScaling: number
+  transientSharpness: number
+}
+
 type Suggestion = {
   label: string
   patch: string
@@ -116,6 +126,22 @@ section(intro)
 section(drop)
 section(breakdown)`
 
+const defaultPhysicsScript = `synthPhysics() {
+  harmonicTilt(1.00)
+  bendResponse(1.00)
+  oddEvenBias(0.00)
+}
+
+filterPhysics() {
+  cutoffTracking(1.00)
+  brightnessComp(0.20)
+}
+
+envelopePhysics() {
+  releaseScaling(1.00)
+  transientSharpness(0.15)
+}`
+
 const fallbackScene: Scene = {
   title: 'Untitled Scene',
   notes: 'Type a music scene on the left. The preview compiles from text.',
@@ -131,6 +157,16 @@ const fallbackScene: Scene = {
   deckB: demoTracks.skyline,
   visuals: 'prism',
   sections: ['intro', 'groove'],
+}
+
+const fallbackPhysics: PhysicsModel = {
+  harmonicTilt: 1,
+  bendResponse: 1,
+  oddEvenBias: 0,
+  cutoffTracking: 1,
+  brightnessComp: 0.2,
+  releaseScaling: 1,
+  transientSharpness: 0.15,
 }
 
 const clamp = (value: number, min: number, max: number) =>
@@ -182,6 +218,51 @@ const parseCallLine = (rawLine: string) => {
     command,
     value: restParts.join(' ').trim(),
   }
+}
+
+const parsePhysicsScript = (script: string): PhysicsModel => {
+  const physics = { ...fallbackPhysics }
+
+  script.split('\n').forEach((rawLine) => {
+    const line = rawLine.trim()
+    if (!line || line.startsWith('//') || line.endsWith('{') || line === '}') {
+      return
+    }
+
+    const { command, value } = parseCallLine(line)
+    const numeric = Number(value)
+    if (!Number.isFinite(numeric)) {
+      return
+    }
+
+    switch (command) {
+      case 'harmonicTilt':
+        physics.harmonicTilt = clamp(numeric, 0, 2)
+        break
+      case 'bendResponse':
+        physics.bendResponse = clamp(numeric, 0, 2)
+        break
+      case 'oddEvenBias':
+        physics.oddEvenBias = clamp(numeric, -1, 1)
+        break
+      case 'cutoffTracking':
+        physics.cutoffTracking = clamp(numeric, 0.25, 2)
+        break
+      case 'brightnessComp':
+        physics.brightnessComp = clamp(numeric, 0, 1)
+        break
+      case 'releaseScaling':
+        physics.releaseScaling = clamp(numeric, 0.25, 2)
+        break
+      case 'transientSharpness':
+        physics.transientSharpness = clamp(numeric, 0, 1)
+        break
+      default:
+        break
+    }
+  })
+
+  return physics
 }
 
 const parseNamedArgs = (value: string) => {
@@ -412,7 +493,7 @@ const replaceOrAppendCall = (source: string, command: string, value: string) => 
 const buildSynthCall = (scene: Scene) =>
   `synth(${scene.synth}, morph:${scene.synthMorph.toFixed(2)}, bend:${scene.synthBend.toFixed(2)})`
 
-const buildCustomPartials = (scene: Scene) => {
+const buildCustomPartials = (scene: Scene, physics: PhysicsModel) => {
   const partials = Array.from({ length: 12 }, (_, index) => {
     const harmonic = index + 1
     const base =
@@ -430,9 +511,16 @@ const buildCustomPartials = (scene: Scene) => {
               : 0
             : 1 / harmonic
 
-    const morphBoost = scene.synth === 'sawtooth' ? scene.synthMorph * (harmonic / 12) : scene.synthMorph * 0.35
-    const bendBias = 1 + scene.synthBend * ((harmonic - 6) / 6)
-    return clamp(base * (1 + morphBoost) * bendBias, 0, 1)
+    const oddEvenSkew =
+      harmonic % 2 === 0
+        ? 1 - physics.oddEvenBias * 0.45
+        : 1 + physics.oddEvenBias * 0.45
+    const morphBoost =
+      scene.synth === 'sawtooth'
+        ? scene.synthMorph * physics.harmonicTilt * (harmonic / 12)
+        : scene.synthMorph * physics.harmonicTilt * 0.35
+    const bendBias = 1 + scene.synthBend * physics.bendResponse * ((harmonic - 6) / 6)
+    return clamp(base * oddEvenSkew * (1 + morphBoost) * bendBias, 0, 1)
   })
 
   partials[0] = Math.max(partials[0], 0.8)
@@ -559,12 +647,54 @@ const renderCodeLine = (
   )
 }
 
+const renderDefinitionLine = (rawLine: string, index: number) => {
+  const trimmed = rawLine.trim()
+
+  if (!trimmed) {
+    return (
+      <div key={`def-${index}`} className="code-line">
+        <span className="code-faint">{' '}</span>
+      </div>
+    )
+  }
+
+  if (trimmed === '{' || trimmed === '}') {
+    return (
+      <div key={`def-${index}`} className="code-line">
+        <span className="code-punct">{trimmed}</span>
+      </div>
+    )
+  }
+
+  if (trimmed.endsWith('{')) {
+    const header = trimmed.slice(0, -1).trim()
+    return (
+      <div key={`def-${index}`} className="code-line">
+        <span className="code-keyword">{header}</span>
+        <span className="code-punct"> {'{'}</span>
+      </div>
+    )
+  }
+
+  const { command, value } = parseCallLine(rawLine)
+  return (
+    <div key={`def-${index}`} className="code-line">
+      <span className="code-keyword">{command}</span>
+      <span className="code-punct">(</span>
+      <span className="code-value">{value}</span>
+      <span className="code-punct">)</span>
+    </div>
+  )
+}
+
 const FunctionViz = ({
   command,
   scene,
+  physics,
 }: {
   command: string
   scene: Scene
+  physics: PhysicsModel
 }) => {
   if (command === 'pattern') {
     return (
@@ -638,9 +768,9 @@ const FunctionViz = ({
   }
 
   if (command === 'synth') {
+    const partials = buildCustomPartials(scene, physics)
     const points = Array.from({ length: 48 }, (_, index) => {
       const x = index / 47
-      const partials = buildCustomPartials(scene)
       let y = 0
       partials.forEach((amplitude, harmonicIndex) => {
         y += amplitude * Math.sin(2 * Math.PI * (harmonicIndex + 1) * x)
@@ -799,16 +929,20 @@ const analyzeScene = (scene: Scene): Analysis => {
 
 function App() {
   const [script, setScript] = useState(defaultScript)
+  const [physicsScript, setPhysicsScript] = useState(defaultPhysicsScript)
   const [isPlaying, setIsPlaying] = useState(false)
   const [activeCommand, setActiveCommand] = useState('tempo')
   const [completionIndex, setCompletionIndex] = useState(0)
   const [completionPinned, setCompletionPinned] = useState(false)
   const [currentPatternStep, setCurrentPatternStep] = useState<number | null>(null)
+  const [showAdvanced, setShowAdvanced] = useState(false)
 
   const visualizerRef = useRef<HTMLCanvasElement | null>(null)
   const editorRef = useRef<HTMLTextAreaElement | null>(null)
   const mirrorRef = useRef<HTMLPreElement | null>(null)
   const editorShellRef = useRef<HTMLDivElement | null>(null)
+  const physicsEditorRef = useRef<HTMLTextAreaElement | null>(null)
+  const physicsMirrorRef = useRef<HTMLPreElement | null>(null)
   const synthRef = useRef<Tone.PolySynth | null>(null)
   const filterRef = useRef<Tone.Filter | null>(null)
   const sequenceRef = useRef<Tone.Sequence<number> | null>(null)
@@ -826,6 +960,7 @@ function App() {
   const engineReadyRef = useRef(false)
 
   const scene = useMemo(() => parseScript(script), [script])
+  const physics = useMemo(() => parsePhysicsScript(physicsScript), [physicsScript])
   const analysis = useMemo(() => analyzeScene(scene), [scene])
   const highlightedCode = useMemo(
     () =>
@@ -833,6 +968,10 @@ function App() {
         .split('\n')
         .map((line, index) => renderCodeLine(line, index, currentPatternStep)),
     [currentPatternStep, script],
+  )
+  const highlightedPhysics = useMemo(
+    () => physicsScript.split('\n').map((line, index) => renderDefinitionLine(line, index)),
+    [physicsScript],
   )
   const sceneRef = useRef(scene)
   const activeInfo = activeCommand ? commandInfo[activeCommand] : null
@@ -1109,18 +1248,28 @@ function App() {
   }, [analysis.density, analysis.mood, isPlaying, scene.pattern, scene.tempo])
 
   const syncSynthParams = (nextScene: Scene) => {
+    const shapedCutoff = clamp(
+      nextScene.filter * physics.cutoffTracking + nextScene.synthMorph * 420 * physics.brightnessComp,
+      180,
+      2400,
+    )
+    const attack = clamp(0.018 - physics.transientSharpness * 0.012, 0.003, 0.04)
+    const decay = clamp(0.22 - physics.transientSharpness * 0.09, 0.06, 0.28)
+    const sustain = clamp(0.38 + physics.brightnessComp * 0.22, 0.2, 0.72)
+    const release = clamp(nextScene.release * physics.releaseScaling, 0.08, 2.2)
+
     Tone.Transport.bpm.rampTo(nextScene.tempo, 0.08)
-    filterRef.current?.frequency.rampTo(nextScene.filter, 0.08)
+    filterRef.current?.frequency.rampTo(shapedCutoff, 0.08)
     synthRef.current?.set({
       oscillator: {
         type: 'custom',
-        partials: buildCustomPartials(nextScene),
+        partials: buildCustomPartials(nextScene, physics),
       },
       envelope: {
-        attack: 0.02,
-        decay: 0.15,
-        sustain: 0.42,
-        release: nextScene.release,
+        attack,
+        decay,
+        sustain,
+        release,
       },
     })
   }
@@ -1133,17 +1282,23 @@ function App() {
     }
 
     const analyser = new Tone.Analyser('waveform', 256)
-    const filter = new Tone.Filter(sceneRef.current.filter, 'lowpass').toDestination()
+    const initialCutoff = clamp(
+      sceneRef.current.filter * physics.cutoffTracking +
+        sceneRef.current.synthMorph * 420 * physics.brightnessComp,
+      180,
+      2400,
+    )
+    const filter = new Tone.Filter(initialCutoff, 'lowpass').toDestination()
     const synth = new Tone.PolySynth(Tone.Synth, {
       oscillator: {
         type: 'custom',
-        partials: buildCustomPartials(sceneRef.current),
+        partials: buildCustomPartials(sceneRef.current, physics),
       },
       envelope: {
-        attack: 0.02,
-        decay: 0.15,
-        sustain: 0.42,
-        release: sceneRef.current.release,
+        attack: clamp(0.018 - physics.transientSharpness * 0.012, 0.003, 0.04),
+        decay: clamp(0.22 - physics.transientSharpness * 0.09, 0.06, 0.28),
+        sustain: clamp(0.38 + physics.brightnessComp * 0.22, 0.2, 0.72),
+        release: clamp(sceneRef.current.release * physics.releaseScaling, 0.08, 2.2),
       },
       volume: -8,
     })
@@ -1241,7 +1396,7 @@ function App() {
 
       return current % Math.max(scene.pattern.length, 1)
     })
-  }, [scene])
+  }, [physics, scene])
 
   const syncEditorScroll = () => {
     if (!editorRef.current || !mirrorRef.current) {
@@ -1250,6 +1405,15 @@ function App() {
 
     mirrorRef.current.scrollTop = editorRef.current.scrollTop
     mirrorRef.current.scrollLeft = editorRef.current.scrollLeft
+  }
+
+  const syncPhysicsScroll = () => {
+    if (!physicsEditorRef.current || !physicsMirrorRef.current) {
+      return
+    }
+
+    physicsMirrorRef.current.scrollTop = physicsEditorRef.current.scrollTop
+    physicsMirrorRef.current.scrollLeft = physicsEditorRef.current.scrollLeft
   }
 
   const updateCursorContext = () => {
@@ -1301,6 +1465,12 @@ function App() {
             <span>{scene.tempo} BPM</span>
             <span>{analysis.mood}</span>
             <span>{scene.synth}</span>
+            <button
+              className={`advanced-toggle ${showAdvanced ? 'active' : ''}`}
+              onClick={() => setShowAdvanced((current) => !current)}
+            >
+              {showAdvanced ? 'hide physics' : 'advanced physics'}
+            </button>
           </div>
         </div>
 
@@ -1369,7 +1539,9 @@ function App() {
               ▾
             </button>
           ) : null}
-          {activeCommand ? <FunctionViz command={activeCommand} scene={scene} /> : null}
+          {activeCommand ? (
+            <FunctionViz command={activeCommand} scene={scene} physics={physics} />
+          ) : null}
         </div>
         {showCompletionMenu ? (
           <div className="completion-panel">
@@ -1407,6 +1579,42 @@ function App() {
             />
           ))}
         </div>
+
+        {showAdvanced ? (
+          <section className="advanced-panel">
+            <div className="advanced-head">
+              <p>Root physics</p>
+              <span>These definitions shape harmonics, cutoff motion, and note contour.</span>
+            </div>
+            <div className="editor-shell physics-shell">
+              <div className="editor-canvas physics-canvas">
+                <pre ref={physicsMirrorRef} className="code-mirror" aria-hidden="true">
+                  {highlightedPhysics}
+                </pre>
+                <textarea
+                  ref={physicsEditorRef}
+                  className="code-textarea"
+                  spellCheck={false}
+                  value={physicsScript}
+                  onFocus={ensurePlayback}
+                  onScroll={syncPhysicsScroll}
+                  onChange={(event) => setPhysicsScript(event.target.value)}
+                />
+              </div>
+            </div>
+            <div className="line-help editor-help">
+              <p className="line-summary">
+                synthPhysics(), filterPhysics(), envelopePhysics(): root definitions for how the
+                sound is physically shaped.
+              </p>
+              <p className="line-effect">
+                `harmonicTilt` and `oddEvenBias` reshape the overtone stack, `cutoffTracking`
+                decides how the filter follows the scene, and `transientSharpness` with
+                `releaseScaling` control note contour.
+              </p>
+            </div>
+          </section>
+        ) : null}
       </section>
 
       <section className="preview-panel">
