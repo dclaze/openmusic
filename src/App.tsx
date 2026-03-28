@@ -494,6 +494,7 @@ function App() {
   const [script, setScript] = useState(defaultScript)
   const [isPlaying, setIsPlaying] = useState(false)
   const [status, setStatus] = useState('Scene compiled from text. Press play when you are ready.')
+  const [activeLine, setActiveLine] = useState(3)
 
   const visualizerRef = useRef<HTMLCanvasElement | null>(null)
   const synthRef = useRef<Tone.PolySynth | null>(null)
@@ -814,6 +815,7 @@ function App() {
                     <span className="line-number">{lineNumber}</span>
                     <button
                       className="blank-line-button"
+                      onFocus={() => setActiveLine(index)}
                       onClick={() =>
                         updateLine(index, {
                           raw: '',
@@ -831,23 +833,34 @@ function App() {
 
               if (line.kind === 'comment') {
                 return (
-                  <div key={`line-${index}`} className="editor-line">
-                    <span className="line-number">{lineNumber}</span>
-                    <span className="comment-token">//</span>
-                    <input
-                      className="value-input"
-                      value={line.value}
-                      onKeyDown={(event) => {
-                        ensurePlayback()
-                        if (event.key === 'Enter') {
-                          event.preventDefault()
-                          insertBlankLine(index)
+                  <div key={`line-${index}`} className="editor-row">
+                    <div className="editor-line">
+                      <span className="line-number">{lineNumber}</span>
+                      <span className="comment-token">//</span>
+                      <input
+                        className="value-input"
+                        value={line.value}
+                        onFocus={() => setActiveLine(index)}
+                        onKeyDown={(event) => {
+                          ensurePlayback()
+                          if (event.key === 'Enter') {
+                            event.preventDefault()
+                            insertBlankLine(index)
+                          }
+                        }}
+                        onChange={(event) =>
+                          updateLine(index, { ...line, value: event.target.value })
                         }
-                      }}
-                      onChange={(event) =>
-                        updateLine(index, { ...line, value: event.target.value })
-                      }
-                    />
+                      />
+                    </div>
+                    {activeLine === index ? (
+                      <div className="line-help">
+                        <p className="line-summary">Comment line</p>
+                        <p className="line-effect">
+                          Use comments to leave notes to yourself without changing the sound.
+                        </p>
+                      </div>
+                    ) : null}
                   </div>
                 )
               }
@@ -866,6 +879,7 @@ function App() {
                       className="command-input"
                       value={line.command}
                       list="command-list"
+                      onFocus={() => setActiveLine(index)}
                       onKeyDown={(event) => {
                         ensurePlayback()
                         if (event.key === 'Enter') {
@@ -888,6 +902,7 @@ function App() {
                           className="value-input"
                           value={line.value}
                           list={datalistId}
+                          onFocus={() => setActiveLine(index)}
                           onKeyDown={(event) => {
                             ensurePlayback()
                             if (event.key === 'Enter') {
@@ -903,6 +918,7 @@ function App() {
                           className="value-select"
                           aria-label={`${line.command} presets`}
                           value={commandOptions.includes(line.value) ? line.value : ''}
+                          onFocus={() => setActiveLine(index)}
                           onChange={(event) =>
                             updateLine(index, { ...line, value: event.target.value })
                           }
@@ -924,6 +940,7 @@ function App() {
                       <input
                         className="value-input"
                         value={line.value}
+                        onFocus={() => setActiveLine(index)}
                         onKeyDown={(event) => {
                           ensurePlayback()
                           if (event.key === 'Enter') {
@@ -937,7 +954,7 @@ function App() {
                       />
                     )}
                   </div>
-                  {info ? (
+                  {info && activeLine === index ? (
                     <div className="line-help">
                       <p className="line-summary">{info.summary}</p>
                       <p className="line-effect">{describeCurrentValue(line.command, line.value)}</p>
