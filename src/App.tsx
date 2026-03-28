@@ -1150,10 +1150,24 @@ const getLineUsage = (
   scoreName: string,
   activeSceneId: string,
   activeLayer: string,
+  activeLayerPatch: LayerPatch | undefined,
 ) => {
   const usage = new Map<number, boolean>()
   const lines = script.split('\n')
   const blockStack: Array<{ type: 'score' | 'story' | 'layer'; name: string }> = []
+  const overriddenCommands = new Set<string>()
+
+  if (activeLayerPatch) {
+    if (activeLayerPatch.notes) overriddenCommands.add('notes')
+    if (activeLayerPatch.synth) overriddenCommands.add('synth')
+    if (activeLayerPatch.pattern) overriddenCommands.add('pattern')
+    if (typeof activeLayerPatch.filter === 'number') overriddenCommands.add('filter')
+    if (typeof activeLayerPatch.release === 'number') overriddenCommands.add('release')
+    if (typeof activeLayerPatch.crossfader === 'number') overriddenCommands.add('mix')
+    if (activeLayerPatch.deckA) overriddenCommands.add('deckA')
+    if (activeLayerPatch.deckB) overriddenCommands.add('deckB')
+    if (activeLayerPatch.visuals) overriddenCommands.add('visuals')
+  }
 
   lines.forEach((rawLine, index) => {
     const trimmed = rawLine.trim()
@@ -1200,7 +1214,7 @@ const getLineUsage = (
     const { command, value } = parseCallLine(trimmed)
 
     if (current?.type === 'score') {
-      inUse = current.name === scoreName
+      inUse = current.name === scoreName && !overriddenCommands.has(command)
     } else if (current?.type === 'layer') {
       inUse = current.name === activeLayer
     } else if (current?.type === 'story') {
@@ -1808,8 +1822,15 @@ function App() {
   const analysis = useMemo(() => analyzeScene(scene), [scene])
   const matchingBraces = useMemo(() => findBracePair(script, cursorPosition), [cursorPosition, script])
   const lineUsage = useMemo(
-    () => getLineUsage(script, project.scoreName, storyState.activeScene.id, storyState.activeScene.layer),
-    [project.scoreName, script, storyState.activeScene.id, storyState.activeScene.layer],
+    () =>
+      getLineUsage(
+        script,
+        project.scoreName,
+        storyState.activeScene.id,
+        storyState.activeScene.layer,
+        project.layers[storyState.activeScene.layer],
+      ),
+    [project.layers, project.scoreName, script, storyState.activeScene.id, storyState.activeScene.layer],
   )
   const activeLineIndex = useMemo(() => getLineIndexAtCursor(script, cursorPosition), [cursorPosition, script])
   const navigableLineIndex = useMemo(() => {
