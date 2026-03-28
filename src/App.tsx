@@ -51,13 +51,6 @@ type Analysis = {
   narrative: string[]
 }
 
-type ScriptLine = {
-  raw: string
-  command: string
-  value: string
-  kind: 'blank' | 'comment' | 'known' | 'free'
-}
-
 type CommandOption = {
   value: string
   description: string
@@ -340,58 +333,6 @@ const commandInfo: Record<string, CommandInfo> = {
   },
 }
 
-const parseScriptLines = (script: string): ScriptLine[] =>
-  script.split('\n').map((raw) => {
-    const trimmed = raw.trim()
-
-    if (!trimmed) {
-      return { raw, command: '', value: '', kind: 'blank' as const }
-    }
-
-    if (trimmed.startsWith('//')) {
-      return { raw, command: '//', value: trimmed.slice(2).trim(), kind: 'comment' as const }
-    }
-
-    const { command = '', value } = parseCallLine(raw)
-
-    if (knownCommands.has(command)) {
-      return { raw, command, value, kind: 'known' as const }
-    }
-
-    return { raw, command, value, kind: 'free' as const }
-  })
-
-const rebuildScriptLine = (line: ScriptLine) => {
-  if (line.kind === 'blank') {
-    return ''
-  }
-
-  if (line.kind === 'comment') {
-    return `// ${line.value}`.trimEnd()
-  }
-
-  const needsQuotes =
-    line.command === 'title' ||
-    line.command === 'notes' ||
-    line.command === 'pattern'
-  const value = needsQuotes ? `"${line.value}"` : line.value
-
-  return line.command ? `${line.command}(${value})` : line.value
-}
-
-const getCommandOptions = (command: string): string[] =>
-  commandInfo[command]?.options?.map((option) => option.value) ?? []
-
-const describeCurrentValue = (command: string, value: string) => {
-  const info = commandInfo[command]
-  if (!info?.options?.length) {
-    return info?.effect ?? ''
-  }
-
-  const match = info.options.find((option) => option.value === value)
-  return match?.description ?? info.effect
-}
-
 const summarizeOptions = (command: string) => {
   const info = commandInfo[command]
   if (!info?.options?.length) {
@@ -401,6 +342,62 @@ const summarizeOptions = (command: string) => {
   return info.options
     .map((option) => `${option.value}: ${option.description}`)
     .join('  ')
+}
+
+const quotedCommands = new Set(['title', 'notes', 'pattern'])
+
+const getActiveCommandAtCursor = (source: string, cursor: number) => {
+  const lineStart = source.lastIndexOf('\n', Math.max(0, cursor - 1)) + 1
+  const nextBreak = source.indexOf('\n', cursor)
+  const lineEnd = nextBreak === -1 ? source.length : nextBreak
+  const line = source.slice(lineStart, lineEnd).trim()
+  if (!line || line.startsWith('//')) {
+    return ''
+  }
+
+  const { command } = parseCallLine(line)
+  return knownCommands.has(command) ? command : ''
+}
+
+const renderCodeLine = (rawLine: string, index: number) => {
+  const trimmed = rawLine.trim()
+
+  if (!trimmed) {
+    return (
+      <div key={`code-${index}`} className="code-line">
+        <span className="code-faint">{' '}</span>
+      </div>
+    )
+  }
+
+  if (trimmed.startsWith('//')) {
+    return (
+      <div key={`code-${index}`} className="code-line">
+        <span className="code-comment">{rawLine}</span>
+      </div>
+    )
+  }
+
+  const { command, value } = parseCallLine(rawLine)
+  if (knownCommands.has(command)) {
+    const needsQuotes = quotedCommands.has(command)
+    return (
+      <div key={`code-${index}`} className="code-line">
+        <span className="code-keyword">{command}</span>
+        <span className="code-punct">(</span>
+        {needsQuotes ? <span className="code-string">"</span> : null}
+        <span className={needsQuotes ? 'code-string' : 'code-value'}>{value}</span>
+        {needsQuotes ? <span className="code-string">"</span> : null}
+        <span className="code-punct">)</span>
+      </div>
+    )
+  }
+
+  return (
+    <div key={`code-${index}`} className="code-line">
+      <span className="code-plain">{rawLine}</span>
+    </div>
+  )
 }
 
 const inferMood = (scene: Scene): Mood => {
@@ -538,9 +535,11 @@ const analyzeScene = (scene: Scene): Analysis => {
 function App() {
   const [script, setScript] = useState(defaultScript)
   const [isPlaying, setIsPlaying] = useState(false)
-  const [activeLine, setActiveLine] = useState(3)
+  const [activeCommand, setActiveCommand] = useState('tempo')
 
   const visualizerRef = useRef<HTMLCanvasElement | null>(null)
+  const editorRef = useRef<HTMLTextAreaElement | null>(null)
+  const mirrorRef = useRef<HTMLPreElement | null>(null)
   const synthRef = useRef<Tone.PolySynth | null>(null)
   const filterRef = useRef<Tone.Filter | null>(null)
   const sequenceRef = useRef<Tone.Sequence<number> | null>(null)
@@ -552,24 +551,16 @@ function App() {
 
   const scene = useMemo(() => parseScript(script), [script])
   const analysis = useMemo(() => analyzeScene(scene), [scene])
-  const scriptLines = useMemo(() => parseScriptLines(script), [script])
+  const highlightedCode = useMemo(
+    () => script.split('\n').map((line, index) => renderCodeLine(line, index)),
+    [script],
+  )
   const sceneRef = useRef(scene)
+  const activeInfo = activeCommand ? commandInfo[activeCommand] : null
 
   useEffect(() => {
     sceneRef.current = scene
   }, [scene])
-
-  const updateLine = (index: number, nextLine: ScriptLine) => {
-    const nextLines = [...scriptLines]
-    nextLines[index] = nextLine
-    setScript(nextLines.map(rebuildScriptLine).join('\n'))
-  }
-
-  const insertBlankLine = (index: number) => {
-    const nextLines = [...scriptLines]
-    nextLines.splice(index + 1, 0, { raw: '', command: '', value: '', kind: 'blank' })
-    setScript(nextLines.map(rebuildScriptLine).join('\n'))
-  }
 
   useEffect(() => {
     return () => {
@@ -802,6 +793,24 @@ function App() {
     syncSynthParams(scene)
   }, [scene])
 
+  const syncEditorScroll = () => {
+    if (!editorRef.current || !mirrorRef.current) {
+      return
+    }
+
+    mirrorRef.current.scrollTop = editorRef.current.scrollTop
+    mirrorRef.current.scrollLeft = editorRef.current.scrollLeft
+  }
+
+  const updateCursorContext = () => {
+    const editor = editorRef.current
+    if (!editor) {
+      return
+    }
+
+    setActiveCommand(getActiveCommandAtCursor(editor.value, editor.selectionStart))
+  }
+
   return (
     <main className={`workbench mood-${analysis.mood}`}>
       <section className="editor-panel panel">
@@ -818,172 +827,43 @@ function App() {
         </div>
 
         <div className="editor-shell">
-          <div className="line-editor" onFocus={ensurePlayback}>
-            {scriptLines.map((line, index) => {
-              const lineNumber = `${index + 1}`.padStart(2, ' ')
-              const info = commandInfo[line.command]
-
-              if (line.kind === 'blank') {
-                return (
-                  <div key={`line-${index}`} className="editor-line editor-line-blank">
-                    <span className="line-number">{lineNumber}</span>
-                    <button
-                      className="blank-line-button"
-                      onFocus={() => setActiveLine(index)}
-                      onClick={() =>
-                        updateLine(index, {
-                          raw: '',
-                          command: 'section',
-                          value: 'new-part',
-                          kind: 'known',
-                        })
-                      }
-                    >
-                      +
-                    </button>
-                  </div>
+          <div className="editor-canvas">
+            <pre ref={mirrorRef} className="code-mirror" aria-hidden="true">
+              {highlightedCode}
+            </pre>
+            <textarea
+              ref={editorRef}
+              className="code-textarea"
+              spellCheck={false}
+              value={script}
+              onFocus={() => {
+                ensurePlayback()
+                updateCursorContext()
+              }}
+              onClick={updateCursorContext}
+              onKeyUp={updateCursorContext}
+              onScroll={syncEditorScroll}
+              onChange={(event) => {
+                setScript(event.target.value)
+                setActiveCommand(
+                  getActiveCommandAtCursor(event.target.value, event.target.selectionStart),
                 )
-              }
-
-              if (line.kind === 'comment') {
-                return (
-                  <div key={`line-${index}`} className="editor-row">
-                    <div className="editor-line">
-                      <span className="line-number">{lineNumber}</span>
-                      <span className="comment-token">//</span>
-                      <input
-                        className="value-input"
-                        value={line.value}
-                        onFocus={() => setActiveLine(index)}
-                        onKeyDown={(event) => {
-                          ensurePlayback()
-                          if (event.key === 'Enter') {
-                            event.preventDefault()
-                            insertBlankLine(index)
-                          }
-                        }}
-                        onChange={(event) =>
-                          updateLine(index, { ...line, value: event.target.value })
-                        }
-                      />
-                    </div>
-                    {activeLine === index ? (
-                      <div className="line-help">
-                        <p className="line-summary">Comment line</p>
-                        <p className="line-effect">
-                          Use comments to leave notes to yourself without changing the sound.
-                        </p>
-                      </div>
-                    ) : null}
-                  </div>
-                )
-              }
-
-              const commandOptions = getCommandOptions(line.command)
-
-              const datalistId = commandOptions.length
-                ? `line-options-${index}-${line.command}`
-                : undefined
-              const needsQuotes =
-                line.command === 'title' ||
-                line.command === 'notes' ||
-                line.command === 'pattern'
-
-              return (
-                <div key={`line-${index}`} className="editor-row">
-                  <div className="editor-line">
-                    <span className="line-number">{lineNumber}</span>
-                    <input
-                      className="command-input"
-                      value={line.command}
-                      list="command-list"
-                      onFocus={() => setActiveLine(index)}
-                      onKeyDown={(event) => {
-                        ensurePlayback()
-                        if (event.key === 'Enter') {
-                          event.preventDefault()
-                          insertBlankLine(index)
-                        }
-                      }}
-                      onChange={(event) => {
-                        const nextCommand = event.target.value
-                        updateLine(index, {
-                          ...line,
-                          command: nextCommand,
-                          kind: knownCommands.has(nextCommand) ? 'known' : 'free',
-                        })
-                      }}
-                    />
-                    <span className="syntax-token">(</span>
-                    {commandOptions.length > 0 ? (
-                      <div className="value-picker">
-                        {needsQuotes ? <span className="syntax-token">"</span> : null}
-                        <input
-                          className="value-input"
-                          value={line.value}
-                          list={datalistId}
-                          onFocus={() => setActiveLine(index)}
-                          onKeyDown={(event) => {
-                            ensurePlayback()
-                            if (event.key === 'Enter') {
-                              event.preventDefault()
-                              insertBlankLine(index)
-                            }
-                          }}
-                          onChange={(event) =>
-                            updateLine(index, { ...line, value: event.target.value })
-                          }
-                        />
-                        <datalist id={datalistId}>
-                          {commandOptions.map((option) => (
-                            <option key={option} value={option} />
-                          ))}
-                        </datalist>
-                        {needsQuotes ? <span className="syntax-token">"</span> : null}
-                      </div>
-                    ) : (
-                      <div className="value-picker">
-                        {needsQuotes ? <span className="syntax-token">"</span> : null}
-                        <input
-                          className="value-input"
-                          value={line.value}
-                          onFocus={() => setActiveLine(index)}
-                          onKeyDown={(event) => {
-                            ensurePlayback()
-                            if (event.key === 'Enter') {
-                              event.preventDefault()
-                              insertBlankLine(index)
-                            }
-                          }}
-                          onChange={(event) =>
-                            updateLine(index, { ...line, value: event.target.value })
-                          }
-                        />
-                        {needsQuotes ? <span className="syntax-token">"</span> : null}
-                      </div>
-                    )}
-                    <span className="syntax-token">)</span>
-                  </div>
-                  {info && activeLine === index ? (
-                    <div className="line-help">
-                      <p className="line-summary">{info.summary}</p>
-                      <p className="line-effect">{describeCurrentValue(line.command, line.value)}</p>
-                      {info.options?.length ? (
-                        <p className="line-options">try: {summarizeOptions(line.command)}</p>
-                      ) : null}
-                    </div>
-                  ) : null}
-                </div>
-              )
-            })}
+              }}
+            />
           </div>
         </div>
-
-        <datalist id="command-list">
-          {[...knownCommands].map((command) => (
-            <option key={command} value={command} />
-          ))}
-        </datalist>
+        {activeInfo ? (
+          <div className="line-help editor-help">
+            <p className="line-summary">
+              {activeCommand}
+              {'()'}: {activeInfo.summary}
+            </p>
+            <p className="line-effect">{activeInfo.effect}</p>
+            {activeInfo.options?.length ? (
+              <p className="line-options">try: {summarizeOptions(activeCommand)}</p>
+            ) : null}
+          </div>
+        ) : null}
 
         <div className="pattern-ribbon" aria-hidden="true">
           {scene.pattern.map((step, index) => (

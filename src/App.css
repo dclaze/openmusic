@@ -137,110 +137,94 @@
     rgba(4, 7, 15, 0.96);
 }
 
-.line-editor {
-  padding: 14px 10px 14px 0;
-}
-
-.editor-row {
-  display: grid;
-  gap: 4px;
-  padding: 2px 0 8px;
-}
-
-.editor-line {
-  display: grid;
-  grid-template-columns: 48px 140px max-content minmax(0, 1fr) max-content;
-  align-items: center;
-  gap: 6px;
-  min-height: 38px;
-  border-radius: 14px;
-}
-
-.editor-line-blank {
-  grid-template-columns: 48px minmax(0, 1fr);
-}
-
-.line-number,
-.command-input,
-.value-input,
-.comment-token,
-.blank-line-button,
-.syntax-token {
+.editor-canvas,
+.code-mirror,
+.code-textarea,
+.code-line,
+.code-keyword,
+.code-punct,
+.code-string,
+.code-value,
+.code-comment,
+.code-plain,
+.code-faint {
   font:
     500 0.98rem/1.72 'IBM Plex Mono',
     'SFMono-Regular',
     monospace;
 }
 
-.line-number {
-  padding-left: 16px;
-  text-align: right;
-  color: rgba(255, 255, 255, 0.28);
-  user-select: none;
+.editor-canvas {
+  position: relative;
+  min-height: 70vh;
 }
 
-.comment-token {
-  color: rgba(255, 255, 255, 0.42);
+.code-mirror,
+.code-textarea {
+  margin: 0;
+  padding: 18px 20px;
+  width: 100%;
+  min-height: 70vh;
+  box-sizing: border-box;
+  white-space: pre;
+  overflow: auto;
 }
 
-.syntax-token {
-  color: rgba(255, 255, 255, 0.44);
-}
-
-.command-input,
-.value-input,
-.blank-line-button {
-  border: 0;
+.code-mirror {
   color: #fff1de;
-  background: transparent;
-  outline: none;
-  padding: 6px 0;
+  pointer-events: none;
 }
 
-.command-input {
+.code-textarea {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  resize: none;
+  background: transparent;
+  color: transparent;
+  caret-color: #fff1de;
+  outline: none;
+}
+
+.code-line {
+  min-height: 1.72em;
+}
+
+.code-keyword {
   color: var(--accent-b);
 }
 
-.value-picker {
-  display: inline-flex;
-  align-items: center;
-  min-width: 0;
-  gap: 2px;
+.code-punct {
+  color: rgba(255, 255, 255, 0.42);
 }
 
-.value-input {
-  width: 100%;
+.code-string {
+  color: #ffcf87;
 }
 
-.command-input:hover,
-.value-input:hover,
-.command-input:focus,
-.value-input:focus {
-  background: rgba(255, 255, 255, 0.03);
+.code-value {
+  color: #f7efe4;
 }
 
-.editor-line:has(.command-input:focus),
-.editor-line:has(.value-input:focus) {
-  background: rgba(255, 255, 255, 0.03);
-}
-
-.blank-line-button {
-  width: 34px;
+.code-comment,
+.code-faint {
   color: rgba(255, 255, 255, 0.34);
-  cursor: pointer;
-  text-align: left;
 }
 
-.blank-line-button:hover {
-  color: var(--accent-a);
+.code-plain {
+  color: rgba(255, 255, 255, 0.75);
 }
 
 .line-help {
-  margin-left: 58px;
-  padding: 0 0 2px 146px;
+  margin-top: 12px;
+  padding: 0 4px 2px;
   display: grid;
   gap: 6px;
   max-width: 640px;
+}
+
+.editor-help {
+  margin-left: 0;
 }
 
 .line-summary,
@@ -335,9 +319,10 @@ button.secondary {
     min-height: 58vh;
   }
 
-  .line-help {
-    margin-left: 48px;
-    padding-left: 0;
+  .code-mirror,
+  .code-textarea,
+  .editor-canvas {
+    min-height: 58vh;
   }
 
   .ambient-head,
