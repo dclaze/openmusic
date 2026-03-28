@@ -1142,11 +1142,12 @@ const renderCodeLine = (
 ) => {
   const trimmed = rawLine.trim()
   const inUse = lineUsage.get(index) ?? false
+  const isJumpable = index === jumpableLineIndex
   const lineStateClass = [
     inUse ? 'in-use' : 'out-of-use',
     index === activeLineIndex ? 'function-line active' : '',
     index === hoveredLineIndex ? 'function-line hovered' : '',
-    index === jumpableLineIndex ? 'function-line jumpable' : '',
+    isJumpable ? 'function-line jumpable' : '',
   ]
     .filter(Boolean)
     .join(' ')
@@ -1185,9 +1186,17 @@ const renderCodeLine = (
     return (
       <div key={`code-${index}`} className={`code-line ${lineStateClass}`}>
         {renderIndent(rawLine)}
-        <span className="code-keyword">{command}</span>
+        <span className={`code-keyword ${command === 'layer' && isJumpable ? 'code-link' : ''}`}>
+          {command}
+        </span>
         <span className="code-punct">(</span>
-        <span className={command === 'story' ? 'code-string' : 'code-value'}>{value}</span>
+        <span
+          className={`${command === 'story' ? 'code-string' : 'code-value'} ${
+            command === 'layer' && isJumpable ? 'code-link' : ''
+          }`}
+        >
+          {value}
+        </span>
         <span className="code-punct">) </span>
         <span className={`code-punct ${matchingBraces?.has(braceIndex) ? 'brace-match' : ''}`}>{'{'}</span>
       </div>
@@ -1207,7 +1216,13 @@ const renderCodeLine = (
         className={`code-line ${parsedStoryScene?.id === activeSceneId ? 'story-line active' : ''} ${lineStateClass}`}
       >
         {renderIndent(rawLine)}
-        <span className="code-keyword">{command}</span>
+        <span
+          className={`code-keyword ${
+            isJumpable && Boolean(physicsCommandTargets[command]) ? 'code-link' : ''
+          }`}
+        >
+          {command}
+        </span>
         <span className="code-punct">(</span>
         {needsQuotes ? <span className="code-string">"</span> : null}
         {isPattern ? (
@@ -1234,6 +1249,22 @@ const renderCodeLine = (
               })
             })()}
           </span>
+        ) : command === 'use' ? (
+          <span className={`${needsQuotes ? 'code-string' : 'code-value'} ${isJumpable ? 'code-link' : ''}`}>
+            {value}
+          </span>
+        ) : command === 'scene' && parsedStoryScene ? (
+          <>
+            <span className="code-value">{parsedStoryScene.label}</span>
+            <span className="code-punct">, </span>
+            <span className={`code-value ${isJumpable ? 'code-link' : ''}`}>
+              {`layer:${parsedStoryScene.layer}`}
+            </span>
+            <span className="code-punct">, </span>
+            <span className="code-value">{`bars:${parsedStoryScene.bars}`}</span>
+            <span className="code-punct">, </span>
+            <span className="code-value">{`tone:${parsedStoryScene.tone}`}</span>
+          </>
         ) : (
           <span className={needsQuotes ? 'code-string' : 'code-value'}>{value}</span>
         )}
@@ -1548,6 +1579,8 @@ function App() {
   const [cursorPosition, setCursorPosition] = useState(0)
   const [hoveredLineIndex, setHoveredLineIndex] = useState<number | null>(null)
   const [modifierPressed, setModifierPressed] = useState(false)
+  const [transportReadout, setTransportReadout] = useState('1:1:0')
+  const [sceneEvents, setSceneEvents] = useState<Array<{ bar: number; scene: string; layer: string }>>([])
   const [completionIndex, setCompletionIndex] = useState(0)
   const [completionPinned, setCompletionPinned] = useState(false)
   const [currentPatternStep, setCurrentPatternStep] = useState<number | null>(null)
@@ -1575,6 +1608,7 @@ function App() {
   const autoplayBlockedRef = useRef(false)
   const deckSourceRef = useRef<Record<DeckId, string>>({ A: '', B: '' })
   const engineReadyRef = useRef(false)
+  const lastSceneEventRef = useRef<string>('')
 
   const project = useMemo(() => parseProjectScript(script), [script])
   const baseScene = project.scene
@@ -1784,7 +1818,10 @@ function App() {
       if (Tone.Transport.state === 'started') {
         const beats = (Tone.Transport.seconds * sceneRef.current.tempo) / 60
         const bars = Math.floor(beats / 4)
+        const beatInBar = Math.floor(beats % 4)
+        const sixteenths = Math.floor((beats % 1) * 4)
         setTransportBars(bars)
+        setTransportReadout(`${bars + 1}:${beatInBar + 1}:${sixteenths}`)
       }
       frame = requestAnimationFrame(readProgress)
     }
@@ -2109,6 +2146,22 @@ function App() {
       return current % Math.max(scene.pattern.length, 1)
     })
   }, [physics, scene])
+
+  useEffect(() => {
+    const eventKey = `${storyState.activeScene.id}-${transportBars}`
+    if (lastSceneEventRef.current === eventKey) {
+      return
+    }
+
+    lastSceneEventRef.current = eventKey
+    setSceneEvents((current) => {
+      const next = [
+        { bar: transportBars + 1, scene: storyState.activeScene.label, layer: storyState.activeScene.layer },
+        ...current,
+      ]
+      return next.slice(0, 8)
+    })
+  }, [storyState.activeScene.id, storyState.activeScene.label, storyState.activeScene.layer, transportBars])
 
   const syncEditorScroll = () => {
     if (!editorRef.current || !mirrorRef.current) {
@@ -2548,10 +2601,18 @@ function App() {
             </p>
           </div>
           <div className="progress-debug">
+            <span>{`transport: ${transportReadout}`}</span>
             <span>{`scene: ${storyState.activeScene.label}`}</span>
             <span>{`layer: ${storyState.activeScene.layer}`}</span>
             <span>{`bar: ${storyState.localBar + 1}/${storyState.activeScene.bars}`}</span>
             <span>{`song: ${Math.round(storyState.songProgress * 100)}%`}</span>
+          </div>
+          <div className="scene-event-log">
+            {sceneEvents.map((event, index) => (
+              <span key={`${event.scene}-${event.bar}-${index}`}>
+                {`bar ${event.bar} -> ${event.scene} (${event.layer})`}
+              </span>
+            ))}
           </div>
         </section>
 

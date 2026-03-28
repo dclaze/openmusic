@@ -393,6 +393,16 @@
   box-shadow: none;
 }
 
+.code-link {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+  text-decoration-thickness: 1.5px;
+}
+
+.code-line.jumpable {
+  cursor: pointer;
+}
+
 .code-indent {
   white-space: pre;
 }
@@ -473,6 +483,20 @@
   color: rgba(255, 240, 222, 0.74);
   font:
     500 0.76rem/1.2 'IBM Plex Mono',
+    'SFMono-Regular',
+    monospace;
+}
+
+.scene-event-log {
+  margin-top: 10px;
+  display: grid;
+  gap: 6px;
+}
+
+.scene-event-log span {
+  color: rgba(255, 240, 222, 0.62);
+  font:
+    500 0.76rem/1.3 'IBM Plex Mono',
     'SFMono-Regular',
     monospace;
 }
