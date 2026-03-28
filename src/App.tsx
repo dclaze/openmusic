@@ -529,6 +529,12 @@ const buildCustomPartials = (scene: Scene, physics: PhysicsModel) => {
 
 const quotedCommands = new Set(['title', 'notes', 'pattern'])
 
+const physicsCommandTargets: Partial<Record<string, string>> = {
+  synth: 'synthPhysics',
+  filter: 'filterPhysics',
+  release: 'envelopePhysics',
+}
+
 const getActiveCommandAtCursor = (source: string, cursor: number) => {
   const lineStart = source.lastIndexOf('\n', Math.max(0, cursor - 1)) + 1
   const nextBreak = source.indexOf('\n', cursor)
@@ -1425,6 +1431,40 @@ function App() {
     setActiveCommand(getActiveCommandAtCursor(editor.value, editor.selectionStart))
   }
 
+  const jumpToPhysicsDefinition = (command: string) => {
+    const target = physicsCommandTargets[command]
+    if (!target) {
+      return false
+    }
+
+    const definitionIndex = physicsScript.search(new RegExp(`^${target}\\(\\)\\s*\\{`, 'm'))
+    if (definitionIndex === -1) {
+      return false
+    }
+
+    setShowAdvanced(true)
+
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        const editor = physicsEditorRef.current
+        if (!editor) {
+          return
+        }
+
+        editor.focus()
+        editor.setSelectionRange(definitionIndex, definitionIndex + target.length)
+
+        const lineHeight = parseFloat(window.getComputedStyle(editor).lineHeight) || 28
+        const beforeTarget = physicsScript.slice(0, definitionIndex)
+        const targetLine = beforeTarget.split('\n').length - 1
+        editor.scrollTop = Math.max(targetLine * lineHeight - lineHeight * 1.5, 0)
+        syncPhysicsScroll()
+      })
+    })
+
+    return true
+  }
+
   const applyCompletion = (value: string) => {
     const editor = editorRef.current
     const context = completionContext
@@ -1488,7 +1528,22 @@ function App() {
                 ensurePlayback()
                 updateCursorContext()
               }}
-              onClick={updateCursorContext}
+              onClick={(event) => {
+                updateCursorContext()
+
+                if (!(event.metaKey || event.ctrlKey)) {
+                  return
+                }
+
+                const nextCommand = getActiveCommandAtCursor(
+                  event.currentTarget.value,
+                  event.currentTarget.selectionStart,
+                )
+
+                if (jumpToPhysicsDefinition(nextCommand)) {
+                  event.preventDefault()
+                }
+              }}
               onKeyUp={updateCursorContext}
               onKeyDown={(event) => {
                 if (!completionOptions.length) {
@@ -1567,6 +1622,9 @@ function App() {
             <p className="line-effect">{activeInfo.effect}</p>
             {activeInfo.options?.length ? (
               <p className="line-options">try: {summarizeOptions(activeCommand)}</p>
+            ) : null}
+            {physicsCommandTargets[activeCommand] ? (
+              <p className="line-options">Cmd+Click to jump into {physicsCommandTargets[activeCommand]}().</p>
             ) : null}
           </div>
         ) : null}
