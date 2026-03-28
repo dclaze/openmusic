@@ -357,6 +357,10 @@
   min-height: 1.72em;
 }
 
+.code-indent {
+  white-space: pre;
+}
+
 .code-keyword {
   color: var(--accent-b);
 }
@@ -417,6 +421,24 @@
 
 .editor-help {
   margin-left: 0;
+}
+
+.progress-debug {
+  margin-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.progress-debug span {
+  padding: 7px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(255, 240, 222, 0.74);
+  font:
+    500 0.76rem/1.2 'IBM Plex Mono',
+    'SFMono-Regular',
+    monospace;
 }
 
 .inline-dropdown-trigger {

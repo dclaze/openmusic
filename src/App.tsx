@@ -1012,6 +1012,11 @@ const insertEditorText = (
   return { nextValue, nextCursor }
 }
 
+const renderIndent = (rawLine: string) => {
+  const indent = rawLine.match(/^\s+/)?.[0]
+  return indent ? <span className="code-indent">{indent}</span> : null
+}
+
 const formatMusicScript = (source: string) => {
   let depth = 0
   return source
@@ -1058,6 +1063,7 @@ const renderCodeLine = (
   if (trimmed.startsWith('//')) {
     return (
       <div key={`code-${index}`} className="code-line">
+        {renderIndent(rawLine)}
         <span className="code-comment">{rawLine}</span>
       </div>
     )
@@ -1066,6 +1072,7 @@ const renderCodeLine = (
   if (trimmed === '{' || trimmed === '}') {
     return (
       <div key={`code-${index}`} className="code-line">
+        {renderIndent(rawLine)}
         <span className={`code-punct ${matchingBraces?.has(lineStart + rawLine.indexOf(trimmed)) ? 'brace-match' : ''}`}>
           {trimmed}
         </span>
@@ -1078,6 +1085,7 @@ const renderCodeLine = (
     const braceIndex = lineStart + rawLine.lastIndexOf('{')
     return (
       <div key={`code-${index}`} className="code-line">
+        {renderIndent(rawLine)}
         <span className="code-keyword">{command}</span>
         <span className="code-punct">(</span>
         <span className={command === 'story' ? 'code-string' : 'code-value'}>{value}</span>
@@ -1099,6 +1107,7 @@ const renderCodeLine = (
         key={`code-${index}`}
         className={`code-line ${parsedStoryScene?.id === activeSceneId ? 'story-line active' : ''}`}
       >
+        {renderIndent(rawLine)}
         <span className="code-keyword">{command}</span>
         <span className="code-punct">(</span>
         {needsQuotes ? <span className="code-string">"</span> : null}
@@ -1137,6 +1146,7 @@ const renderCodeLine = (
 
   return (
     <div key={`code-${index}`} className="code-line">
+      {renderIndent(rawLine)}
       <span className="code-plain">{rawLine}</span>
     </div>
   )
@@ -1156,6 +1166,7 @@ const renderDefinitionLine = (rawLine: string, index: number) => {
   if (trimmed === '{' || trimmed === '}') {
     return (
       <div key={`def-${index}`} className="code-line">
+        {renderIndent(rawLine)}
         <span className="code-punct">{trimmed}</span>
       </div>
     )
@@ -1165,6 +1176,7 @@ const renderDefinitionLine = (rawLine: string, index: number) => {
     const header = trimmed.slice(0, -1).trim()
     return (
       <div key={`def-${index}`} className="code-line">
+        {renderIndent(rawLine)}
         <span className="code-keyword">{header}</span>
         <span className="code-punct"> {'{'}</span>
       </div>
@@ -1174,6 +1186,7 @@ const renderDefinitionLine = (rawLine: string, index: number) => {
   const { command, value } = parseCallLine(rawLine)
   return (
     <div key={`def-${index}`} className="code-line">
+      {renderIndent(rawLine)}
       <span className="code-keyword">{command}</span>
       <span className="code-punct">(</span>
       <span className="code-value">{value}</span>
@@ -2338,6 +2351,12 @@ function App() {
               The next step is letting each `scene(...)` inject musical layers like extra patterns,
               filter moves, deck emphasis, or breakdown behavior without leaving this single file.
             </p>
+          </div>
+          <div className="progress-debug">
+            <span>{`scene: ${storyState.activeScene.label}`}</span>
+            <span>{`layer: ${storyState.activeScene.layer}`}</span>
+            <span>{`bar: ${storyState.localBar + 1}/${storyState.activeScene.bars}`}</span>
+            <span>{`song: ${Math.round(storyState.songProgress * 100)}%`}</span>
           </div>
         </section>
 
