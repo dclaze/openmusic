@@ -281,6 +281,8 @@ const fallbackPhysics: PhysicsModel = {
 const clamp = (value: number, min: number, max: number) =>
   Math.min(max, Math.max(min, value))
 
+const INDENT_UNIT = '  '
+
 const parseTrackValue = (value: string, fallback: Track): Track => {
   if (value.startsWith('demo:')) {
     const key = value.replace('demo:', '').trim().toLowerCase()
@@ -843,7 +845,7 @@ const summarizeOptions = (command: string) => {
 
   return info.options
     .map((option) => `${option.value}: ${option.description}`)
-    .join('  ')
+    .join(INDENT_UNIT)
 }
 
 const replaceOrAppendCall = (source: string, command: string, value: string) => {
@@ -1024,7 +1026,7 @@ const formatMusicScript = (source: string) => {
         depth = Math.max(depth - 1, 0)
       }
 
-      const formatted = `${'  '.repeat(depth)}${trimmed}`
+      const formatted = `${INDENT_UNIT.repeat(depth)}${trimmed}`
 
       if (trimmed.endsWith('{')) {
         depth += 1
@@ -2045,7 +2047,12 @@ function App() {
 
     if (event.key === 'Tab') {
       event.preventDefault()
-      const { nextValue, nextCursor } = insertEditorText(value, selectionStart, selectionEnd, '  ')
+      const { nextValue, nextCursor } = insertEditorText(
+        value,
+        selectionStart,
+        selectionEnd,
+        INDENT_UNIT,
+      )
       setValue(nextValue)
       requestAnimationFrame(() => {
         editor.focus()
@@ -2060,7 +2067,10 @@ function App() {
       const lineStart = beforeCursor.lastIndexOf('\n') + 1
       const currentLine = value.slice(lineStart, selectionStart)
       if (/^\s*$/.test(currentLine)) {
-        const dedented = currentLine.length >= 2 ? currentLine.slice(0, -2) : ''
+        const dedented =
+          currentLine.length >= INDENT_UNIT.length
+            ? currentLine.slice(0, -INDENT_UNIT.length)
+            : ''
         event.preventDefault()
         const nextValue =
           value.slice(0, lineStart) +
@@ -2085,8 +2095,11 @@ function App() {
       const baseIndent = getLineIndent(currentLine)
       const trimmedLine = currentLine.trimEnd()
       const nextChar = value[selectionStart]
-      const indentUnit = trimmedLine.endsWith('{') ? '  ' : ''
-      const closingAdjustment = nextChar === '}' ? baseIndent.slice(0, Math.max(baseIndent.length - 2, 0)) : baseIndent
+      const indentUnit = trimmedLine.endsWith('{') ? INDENT_UNIT : ''
+      const closingAdjustment =
+        nextChar === '}'
+          ? baseIndent.slice(0, Math.max(baseIndent.length - INDENT_UNIT.length, 0))
+          : baseIndent
 
       event.preventDefault()
       const insertion = `\n${closingAdjustment}${indentUnit}`
