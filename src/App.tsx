@@ -397,6 +397,7 @@ function App() {
   const deckAudioRef = useRef<Record<DeckId, HTMLAudioElement | null>>({ A: null, B: null })
   const synthStepRef = useRef(0)
   const autoplayBlockedRef = useRef(false)
+  const deckSourceRef = useRef<Record<DeckId, string>>({ A: '', B: '' })
 
   const scene = useMemo(() => parseScript(script), [script])
   const analysis = useMemo(() => analyzeScene(scene), [scene])
@@ -432,28 +433,34 @@ function App() {
   }, [])
 
   useEffect(() => {
-    const audios: HTMLAudioElement[] = []
-
     ;([
-      ['A', scene.deckA],
-      ['B', scene.deckB],
-    ] as const).forEach(([deckId, track]) => {
-      const audio = new Audio(track.src)
+      ['A', scene.deckA.src],
+      ['B', scene.deckB.src],
+    ] as const).forEach(([deckId, src]) => {
+      if (deckSourceRef.current[deckId] === src && deckAudioRef.current[deckId]) {
+        return
+      }
+
+      const previousAudio = deckAudioRef.current[deckId]
+      const wasPlaying = Boolean(previousAudio && !previousAudio.paused)
+
+      previousAudio?.pause()
+
+      const audio = new Audio(src)
       audio.crossOrigin = 'anonymous'
       audio.preload = 'auto'
       audio.loop = true
-      deckAudioRef.current[deckId] = audio
-      audios.push(audio)
-    })
 
-    return () => {
-      audios.forEach((audio) => {
-        audio.pause()
-        audio.removeAttribute('src')
-        audio.load()
-      })
-    }
-  }, [scene.deckA, scene.deckB])
+      deckAudioRef.current[deckId] = audio
+      deckSourceRef.current[deckId] = src
+
+      if (isPlaying || wasPlaying) {
+        void audio.play().catch(() => {
+          setStatus(`Deck ${deckId} changed sources, but the browser blocked autoplay.`)
+        })
+      }
+    })
+  }, [isPlaying, scene.deckA.src, scene.deckB.src])
 
   useEffect(() => {
     const leftMix = clamp((100 - scene.crossfader) / 50, 0, 1)
@@ -465,7 +472,7 @@ function App() {
     if (deckAudioRef.current.B) {
       deckAudioRef.current.B.volume = 0.82 * rightMix
     }
-  }, [scene.crossfader, scene.deckA, scene.deckB])
+  }, [scene.crossfader, scene.deckA.src, scene.deckB.src])
 
   useEffect(() => {
     let frame = 0
@@ -532,8 +539,14 @@ function App() {
     return () => cancelAnimationFrame(frame)
   }, [analysis.density, analysis.mood, isPlaying, scene.pattern, scene.tempo])
 
-  const buildSynth = async (nextScene: Scene) => {
+  const buildSynth = async (
+    nextScene: Scene,
+    options?: { preserveTransport?: boolean },
+  ) => {
     await Tone.start()
+
+    const transportSeconds = Tone.Transport.seconds
+    const wasStarted = Tone.Transport.state === 'started'
 
     sequenceRef.current?.dispose()
     synthRef.current?.dispose()
@@ -567,7 +580,15 @@ function App() {
     synthRef.current = synth
     sequenceRef.current = sequence
     Tone.Transport.bpm.value = nextScene.tempo
-    sequence.start(0)
+
+    if (options?.preserveTransport) {
+      sequence.start(0, transportSeconds)
+      if (wasStarted) {
+        Tone.Transport.start(undefined, transportSeconds)
+      }
+    } else {
+      sequence.start(0)
+    }
   }
 
   const syncDeckPlayback = async (shouldRestart: boolean) => {
@@ -594,7 +615,7 @@ function App() {
   const startScene = async (nextScene: Scene, origin: 'auto' | 'gesture') => {
     try {
       await buildSynth(nextScene)
-      await syncDeckPlayback(true)
+      await syncDeckPlayback(false)
       Tone.Transport.start()
       setIsPlaying(true)
       autoplayBlockedRef.current = false
@@ -644,17 +665,10 @@ function App() {
     let cancelled = false
 
     const syncLiveScene = async () => {
-      await buildSynth(scene)
+      await buildSynth(scene, { preserveTransport: true })
       if (cancelled) {
         return
       }
-
-      await syncDeckPlayback(true)
-      if (cancelled) {
-        return
-      }
-
-      Tone.Transport.start()
       setStatus(`Live updated ${scene.title}. Intent now reads as ${analysis.mood}.`)
     }
 
