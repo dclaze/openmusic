@@ -3,134 +3,86 @@ import * as Tone from 'tone'
 import './App.css'
 
 type DeckId = 'A' | 'B'
+type Waveform = 'sine' | 'square' | 'triangle' | 'sawtooth'
 
 type Track = {
   id: string
   title: string
   artist: string
   src: string
-  sourceType: 'demo' | 'url' | 'file'
 }
 
-type DeckState = {
-  trackId: string
-  isPlaying: boolean
-  volume: number
-  currentTime: number
-  duration: number
-}
-
-type Waveform = 'sine' | 'square' | 'triangle' | 'sawtooth'
-
-type SynthPreset = {
-  name: string
-  waveform: Waveform
+type Scene = {
+  title: string
+  notes: string
   tempo: number
-  notes: string[]
-  release: number
-  detune: number
-  filter: number
+  synth: Waveform
   pattern: Array<string | null>
-  accent: string
-  description: string
+  filter: number
+  release: number
+  crossfader: number
+  deckA: Track
+  deckB: Track
+  visuals: string
+  sections: string[]
 }
 
-type SynthKeyword = {
-  name: string
-  accent: string
-  matches: string[]
-  preset: Omit<SynthPreset, 'name' | 'accent'>
-}
-
-const demoTracks: Track[] = [
-  {
-    id: 'midnight-run',
+const demoTracks: Record<string, Track> = {
+  midnight: {
+    id: 'midnight',
     title: 'Midnight Run',
     artist: 'SoundHelix',
     src: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3',
-    sourceType: 'demo',
   },
-  {
-    id: 'coastline-bloom',
+  bloom: {
+    id: 'bloom',
     title: 'Coastline Bloom',
     artist: 'SoundHelix',
     src: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-2.mp3',
-    sourceType: 'demo',
   },
-  {
-    id: 'neon-skyline',
+  skyline: {
+    id: 'skyline',
     title: 'Neon Skyline',
     artist: 'SoundHelix',
     src: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-3.mp3',
-    sourceType: 'demo',
   },
-]
+}
 
-const defaultPrompt =
-  'Make a glossy house groove with warm chords, punchy bass, and a late-night rooftop energy.'
+const defaultScript = `title Neon Rooftop
+notes OpenSCAD for music: edit the scene, then perform it.
 
-const synthKeywords: SynthKeyword[] = [
-  {
-    name: 'Night Drive',
-    accent: 'Neon house',
-    matches: ['house', 'dance', 'club', 'rooftop', 'night'],
-    preset: {
-      waveform: 'sawtooth',
-      tempo: 124,
-      notes: ['A3', 'C4', 'E4', 'G4'],
-      release: 0.32,
-      detune: 6,
-      filter: 980,
-      pattern: ['A3', null, 'C4', 'E4', 'G4', null, 'E4', 'C4'],
-      description: 'A steady four-on-the-floor flavored pulse with glossy top chords.',
-    },
-  },
-  {
-    name: 'Cloud Drift',
-    accent: 'Ambient wash',
-    matches: ['ambient', 'float', 'dream', 'cinematic', 'atmospheric'],
-    preset: {
-      waveform: 'triangle',
-      tempo: 86,
-      notes: ['D4', 'F4', 'A4', 'C5'],
-      release: 1.4,
-      detune: 2,
-      filter: 640,
-      pattern: ['D4', null, 'F4', null, 'A4', 'C5', null, 'F4'],
-      description: 'Longer notes, slower pulses, and an airy pad-like movement.',
-    },
-  },
-  {
-    name: 'Warehouse Punch',
-    accent: 'Industrial pulse',
-    matches: ['techno', 'warehouse', 'industrial', 'dark', 'punchy'],
-    preset: {
-      waveform: 'square',
-      tempo: 132,
-      notes: ['F2', 'F3', 'Ab3', 'C4'],
-      release: 0.18,
-      detune: 10,
-      filter: 1280,
-      pattern: ['F2', 'F3', null, 'Ab3', 'F2', 'C4', null, 'F3'],
-      description: 'Sharper transients and a more mechanical groove for heavier mixing.',
-    },
-  },
-  {
-    name: 'Sunset Bounce',
-    accent: 'Funky bounce',
-    matches: ['funk', 'groove', 'bounce', 'soul', 'disco'],
-    preset: {
-      waveform: 'sine',
-      tempo: 108,
-      notes: ['C3', 'E3', 'G3', 'Bb3'],
-      release: 0.45,
-      detune: 0,
-      filter: 720,
-      pattern: ['C3', 'E3', null, 'G3', 'Bb3', 'G3', null, 'E3'],
-      description: 'Rounder tones and syncopated accents that sit well under a vocal sample.',
-    },
-  },
-]
+tempo 124
+synth sawtooth
+pattern A3 - C4 E4 G4 - E4 C4
+filter 980
+release 0.32
+mix 58
+
+deckA demo:midnight
+deckB demo:skyline
+
+visuals prism
+section intro
+section drop
+section breakdown`
+
+const fallbackScene: Scene = {
+  title: 'Untitled Scene',
+  notes: 'Type a music scene on the left. The preview compiles from text.',
+  tempo: 120,
+  synth: 'sawtooth',
+  pattern: ['A3', null, 'C4', 'E4', 'G4', null, 'E4', 'C4'],
+  filter: 900,
+  release: 0.3,
+  crossfader: 50,
+  deckA: demoTracks.midnight,
+  deckB: demoTracks.skyline,
+  visuals: 'prism',
+  sections: ['intro', 'groove'],
+}
+
+const clamp = (value: number, min: number, max: number) =>
+  Math.min(max, Math.max(min, value))
 
 const formatTime = (value: number) => {
   if (!Number.isFinite(value) || value < 0) {
@@ -142,149 +94,162 @@ const formatTime = (value: number) => {
   return `${minutes}:${seconds.toString().padStart(2, '0')}`
 }
 
-const clamp = (value: number, min: number, max: number) =>
-  Math.min(max, Math.max(min, value))
+const lineNumbers = (source: string) =>
+  source
+    .split('\n')
+    .map((_, index) => `${index + 1}`.padStart(2, ' '))
+    .join('\n')
 
-const createPresetFromPrompt = (prompt: string): SynthPreset => {
-  const text = prompt.toLowerCase()
-  const selected =
-    synthKeywords.find((keyword) =>
-      keyword.matches.some((match) => text.includes(match)),
-    ) ?? synthKeywords[0]
-
-  const extraTempo =
-    (text.includes('fast') ? 8 : 0) -
-    (text.includes('slow') || text.includes('downtempo') ? 10 : 0)
-
-  const brighter = text.includes('bright') || text.includes('sparkly')
-  const deeper = text.includes('bass') || text.includes('deep')
-
-  return {
-    name: selected.name,
-    accent: selected.accent,
-    waveform: selected.preset.waveform,
-    tempo: clamp(selected.preset.tempo + extraTempo, 70, 150),
-    notes: selected.preset.notes,
-    release: selected.preset.release + (text.includes('long') ? 0.5 : 0),
-    detune: selected.preset.detune + (brighter ? 4 : 0),
-    filter: clamp(
-      selected.preset.filter + (brighter ? 220 : 0) - (deeper ? 120 : 0),
-      220,
-      2200,
-    ),
-    pattern: selected.preset.pattern,
-    description: selected.preset.description,
+const parseTrackValue = (value: string, fallback: Track): Track => {
+  if (value.startsWith('demo:')) {
+    const key = value.replace('demo:', '').trim().toLowerCase()
+    return demoTracks[key] ?? fallback
   }
+
+  if (/^https?:\/\//i.test(value)) {
+    return {
+      id: `remote-${value}`,
+      title: 'Remote Stream',
+      artist: 'Custom URL',
+      src: value,
+    }
+  }
+
+  return fallback
+}
+
+const parseScript = (script: string): Scene => {
+  const scene: Scene = { ...fallbackScene }
+  const sections: string[] = []
+
+  script.split('\n').forEach((rawLine) => {
+    const line = rawLine.trim()
+    if (!line || line.startsWith('//')) {
+      return
+    }
+
+    const [command, ...restParts] = line.split(/\s+/)
+    const rest = restParts.join(' ').trim()
+
+    switch (command) {
+      case 'title':
+        scene.title = rest || scene.title
+        break
+      case 'notes':
+        scene.notes = rest || scene.notes
+        break
+      case 'tempo':
+        scene.tempo = clamp(Number(rest) || scene.tempo, 60, 180)
+        break
+      case 'synth':
+        if (
+          rest === 'sine' ||
+          rest === 'square' ||
+          rest === 'triangle' ||
+          rest === 'sawtooth'
+        ) {
+          scene.synth = rest
+        }
+        break
+      case 'pattern':
+        scene.pattern = rest
+          .split(/\s+/)
+          .map((token) => (token === '-' ? null : token))
+          .slice(0, 16)
+        break
+      case 'filter':
+        scene.filter = clamp(Number(rest) || scene.filter, 180, 2400)
+        break
+      case 'release':
+        scene.release = clamp(Number(rest) || scene.release, 0.08, 1.8)
+        break
+      case 'mix':
+        scene.crossfader = clamp(Number(rest) || scene.crossfader, 0, 100)
+        break
+      case 'deckA':
+        scene.deckA = parseTrackValue(rest, scene.deckA)
+        break
+      case 'deckB':
+        scene.deckB = parseTrackValue(rest, scene.deckB)
+        break
+      case 'visuals':
+        scene.visuals = rest || scene.visuals
+        break
+      case 'section':
+        if (rest) {
+          sections.push(rest)
+        }
+        break
+      default:
+        break
+    }
+  })
+
+  scene.sections = sections.length ? sections : scene.sections
+  return scene
 }
 
 function App() {
-  const [prompt, setPrompt] = useState(defaultPrompt)
-  const [preset, setPreset] = useState<SynthPreset>(
-    createPresetFromPrompt(defaultPrompt),
-  )
-  const [synthPlaying, setSynthPlaying] = useState(false)
-  const [crossfader, setCrossfader] = useState(50)
-  const [tracks, setTracks] = useState<Track[]>(demoTracks)
-  const [urlInput, setUrlInput] = useState('')
-  const [statusMessage, setStatusMessage] = useState(
-    'Prompt a synth texture, load tracks into either deck, and blend them on the left side of your screen.',
-  )
-  const [decks, setDecks] = useState<Record<DeckId, DeckState>>({
-    A: {
-      trackId: demoTracks[0].id,
-      isPlaying: false,
-      volume: 0.86,
-      currentTime: 0,
-      duration: 0,
-    },
-    B: {
-      trackId: demoTracks[1].id,
-      isPlaying: false,
-      volume: 0.86,
-      currentTime: 0,
-      duration: 0,
-    },
-  })
+  const [script, setScript] = useState(defaultScript)
+  const [isPlaying, setIsPlaying] = useState(false)
+  const [scene, setScene] = useState<Scene>(parseScript(defaultScript))
+  const [status, setStatus] = useState('Scene compiled from text. Press play when you are ready.')
 
-  const deckAudioRef = useRef<Record<DeckId, HTMLAudioElement | null>>({
-    A: null,
-    B: null,
-  })
-  const fileUrlsRef = useRef<string[]>([])
   const visualizerRef = useRef<HTMLCanvasElement | null>(null)
   const synthRef = useRef<Tone.PolySynth | null>(null)
   const filterRef = useRef<Tone.Filter | null>(null)
   const sequenceRef = useRef<Tone.Sequence<string | null> | null>(null)
+  const deckAudioRef = useRef<Record<DeckId, HTMLAudioElement | null>>({ A: null, B: null })
   const synthStepRef = useRef(0)
 
-  const deckAssignments = useMemo(() => {
-    return {
-      A: tracks.find((track) => track.id === decks.A.trackId) ?? tracks[0],
-      B: tracks.find((track) => track.id === decks.B.trackId) ?? tracks[1] ?? tracks[0],
-    }
-  }, [decks.A.trackId, decks.B.trackId, tracks])
-
-  const applyDeckVolumes = () => {
-    const leftMix = clamp((100 - crossfader) / 50, 0, 1)
-    const rightMix = clamp(crossfader / 50, 0, 1)
-
-    ;(['A', 'B'] as DeckId[]).forEach((deckId) => {
-      const audio = deckAudioRef.current[deckId]
-      if (!audio) {
-        return
-      }
-
-      const deckMix = deckId === 'A' ? leftMix : rightMix
-      audio.volume = clamp(decks[deckId].volume * deckMix, 0, 1)
-    })
-  }
+  const sceneDigest = useMemo(() => {
+    return [
+      `${scene.tempo} BPM`,
+      `${scene.synth} synth`,
+      `${scene.pattern.filter(Boolean).length} active notes`,
+      `${scene.visuals} visuals`,
+    ]
+  }, [scene])
 
   useEffect(() => {
-    applyDeckVolumes()
-  }, [crossfader, decks.A.volume, decks.B.volume, decks.A.trackId, decks.B.trackId])
+    const nextScene = parseScript(script)
+    setScene(nextScene)
+  }, [script])
+
+  useEffect(() => {
+    const timeout = window.setTimeout(() => {
+      setStatus(`Compiled ${scene.title} with ${scene.sections.length} sections.`)
+    }, 120)
+
+    return () => window.clearTimeout(timeout)
+  }, [scene])
 
   useEffect(() => {
     return () => {
-      fileUrlsRef.current.forEach((url) => URL.revokeObjectURL(url))
       void Tone.Transport.stop()
+      Tone.Transport.cancel()
       sequenceRef.current?.dispose()
       synthRef.current?.dispose()
       filterRef.current?.dispose()
+      ;(['A', 'B'] as DeckId[]).forEach((deckId) => deckAudioRef.current[deckId]?.pause())
     }
   }, [])
 
   useEffect(() => {
     const audios: HTMLAudioElement[] = []
 
-    ;(['A', 'B'] as DeckId[]).forEach((deckId) => {
-      const audio = new Audio(deckAssignments[deckId]?.src ?? '')
+    ;([
+      ['A', scene.deckA],
+      ['B', scene.deckB],
+    ] as const).forEach(([deckId, track]) => {
+      const audio = new Audio(track.src)
       audio.crossOrigin = 'anonymous'
       audio.preload = 'auto'
-      audios.push(audio)
-
-      const syncState = () => {
-        setDecks((current) => ({
-          ...current,
-          [deckId]: {
-            ...current[deckId],
-            duration: Number.isFinite(audio.duration) ? audio.duration : current[deckId].duration,
-            currentTime: audio.currentTime,
-            isPlaying: !audio.paused,
-          },
-        }))
-      }
-
-      audio.addEventListener('loadedmetadata', syncState)
-      audio.addEventListener('timeupdate', syncState)
-      audio.addEventListener('play', syncState)
-      audio.addEventListener('pause', syncState)
-      audio.addEventListener('ended', syncState)
-
-      deckAudioRef.current[deckId]?.pause()
+      audio.loop = true
       deckAudioRef.current[deckId] = audio
-      applyDeckVolumes()
-
+      audios.push(audio)
     })
+
     return () => {
       audios.forEach((audio) => {
         audio.pause()
@@ -292,7 +257,19 @@ function App() {
         audio.load()
       })
     }
-  }, [deckAssignments.A?.src, deckAssignments.B?.src])
+  }, [scene.deckA, scene.deckB])
+
+  useEffect(() => {
+    const leftMix = clamp((100 - scene.crossfader) / 50, 0, 1)
+    const rightMix = clamp(scene.crossfader / 50, 0, 1)
+
+    if (deckAudioRef.current.A) {
+      deckAudioRef.current.A.volume = 0.82 * leftMix
+    }
+    if (deckAudioRef.current.B) {
+      deckAudioRef.current.B.volume = 0.82 * rightMix
+    }
+  }, [scene.crossfader, scene.deckA, scene.deckB])
 
   useEffect(() => {
     let frame = 0
@@ -304,71 +281,60 @@ function App() {
         return
       }
 
-      const dpr = window.devicePixelRatio || 1
-      const width = canvas.clientWidth
-      const height = canvas.clientHeight
-
-      if (canvas.width !== width * dpr || canvas.height !== height * dpr) {
-        canvas.width = width * dpr
-        canvas.height = height * dpr
-      }
-
       const context = canvas.getContext('2d')
       if (!context) {
         frame = requestAnimationFrame(draw)
         return
       }
 
+      const dpr = window.devicePixelRatio || 1
+      const width = canvas.clientWidth
+      const height = canvas.clientHeight
+      if (canvas.width !== width * dpr || canvas.height !== height * dpr) {
+        canvas.width = width * dpr
+        canvas.height = height * dpr
+      }
+
       context.setTransform(dpr, 0, 0, dpr, 0, 0)
       context.clearRect(0, 0, width, height)
 
-      const gradient = context.createLinearGradient(0, 0, width, height)
-      gradient.addColorStop(0, 'rgba(255, 151, 79, 0.18)')
-      gradient.addColorStop(0.5, 'rgba(255, 80, 80, 0.14)')
-      gradient.addColorStop(1, 'rgba(32, 10, 80, 0.35)')
-      context.fillStyle = gradient
+      const bg = context.createLinearGradient(0, 0, width, height)
+      bg.addColorStop(0, 'rgba(255, 172, 93, 0.16)')
+      bg.addColorStop(0.5, 'rgba(255, 86, 86, 0.14)')
+      bg.addColorStop(1, 'rgba(92, 72, 255, 0.16)')
+      context.fillStyle = bg
       context.fillRect(0, 0, width, height)
 
-      const leftEnergy =
-        (decks.A.isPlaying ? 0.4 : 0.08) *
-        decks.A.volume *
-        clamp((100 - crossfader) / 50, 0, 1)
-      const rightEnergy =
-        (decks.B.isPlaying ? 0.4 : 0.08) *
-        decks.B.volume *
-        clamp(crossfader / 50, 0, 1)
-      const synthEnergy = synthPlaying ? 0.55 : 0.12
-      const pulse = synthPlaying ? 0.24 + (synthStepRef.current % 2) * 0.12 : 0.08
-
-      const bars = 36
-      const gap = width / bars
+      const bars = 42
+      const energy = isPlaying ? 1 : 0.34
+      const visualBias =
+        scene.visuals.includes('prism') || scene.visuals.includes('laser') ? 1.2 : 0.9
 
       for (let index = 0; index < bars; index += 1) {
-        const phase = frame / 28 + index * 0.42
-        const wobble =
-          Math.sin(phase + decks.A.currentTime * 1.2) * leftEnergy +
-          Math.cos(phase * 1.1 + decks.B.currentTime * 0.8) * rightEnergy +
-          Math.sin(phase * 0.6 + pulse * 12) * synthEnergy
+        const x = (width / bars) * index
+        const phase = frame / 32 + index * 0.35 + scene.tempo / 40
+        const patternWeight = scene.pattern[index % scene.pattern.length] ? 1 : 0.45
+        const heightValue =
+          (Math.abs(Math.sin(phase)) * 0.45 +
+            Math.abs(Math.cos(phase * 0.6 + synthStepRef.current * 0.08)) * 0.4) *
+            energy *
+            visualBias *
+            patternWeight *
+            height +
+          14
 
-        const magnitude = Math.abs(wobble) * (height * 0.65) + 18
-        const x = index * gap + 4
-        const barHeight = clamp(magnitude, 16, height - 16)
-        const y = (height - barHeight) / 2
-
-        const barGradient = context.createLinearGradient(x, y, x, y + barHeight)
-        barGradient.addColorStop(0, '#ffe08a')
-        barGradient.addColorStop(0.5, '#ff7f50')
-        barGradient.addColorStop(1, '#8d4bff')
-
-        context.fillStyle = barGradient
-        context.fillRect(x, y, gap - 8, barHeight)
+        const gradient = context.createLinearGradient(x, height, x, height - heightValue)
+        gradient.addColorStop(0, '#6536ff')
+        gradient.addColorStop(0.45, '#ff7f50')
+        gradient.addColorStop(1, '#ffe17a')
+        context.fillStyle = gradient
+        context.fillRect(x + 2, height - heightValue, width / bars - 5, heightValue)
       }
 
-      context.strokeStyle = 'rgba(255, 255, 255, 0.14)'
-      context.lineWidth = 1
+      context.strokeStyle = 'rgba(255,255,255,0.12)'
       context.beginPath()
-      context.moveTo(0, height / 2)
-      context.lineTo(width, height / 2)
+      context.moveTo(0, height * 0.6)
+      context.lineTo(width, height * 0.6)
       context.stroke()
 
       frame = requestAnimationFrame(draw)
@@ -376,36 +342,25 @@ function App() {
 
     frame = requestAnimationFrame(draw)
     return () => cancelAnimationFrame(frame)
-  }, [
-    crossfader,
-    decks.A.currentTime,
-    decks.A.isPlaying,
-    decks.A.volume,
-    decks.B.currentTime,
-    decks.B.isPlaying,
-    decks.B.volume,
-    synthPlaying,
-  ])
+  }, [isPlaying, scene])
 
-  const rebuildSynth = async (nextPreset: SynthPreset) => {
+  const buildSynth = async () => {
     await Tone.start()
 
     sequenceRef.current?.dispose()
     synthRef.current?.dispose()
     filterRef.current?.dispose()
-    void Tone.Transport.stop()
     Tone.Transport.cancel()
 
-    const filter = new Tone.Filter(nextPreset.filter, 'lowpass').toDestination()
+    const filter = new Tone.Filter(scene.filter, 'lowpass').toDestination()
     const synth = new Tone.PolySynth(Tone.Synth, {
-      oscillator: { type: nextPreset.waveform },
+      oscillator: { type: scene.synth },
       envelope: {
         attack: 0.02,
-        decay: 0.12,
-        sustain: 0.4,
-        release: nextPreset.release,
+        decay: 0.15,
+        sustain: 0.42,
+        release: scene.release,
       },
-      detune: nextPreset.detune,
       volume: -8,
     }).connect(filter)
 
@@ -413,387 +368,174 @@ function App() {
       (time, note) => {
         synthStepRef.current += 1
         if (note) {
-          synth.triggerAttackRelease(note, '8n', time, 0.82)
+          synth.triggerAttackRelease(note, '8n', time, 0.8)
         }
       },
-      nextPreset.pattern,
+      scene.pattern,
       '8n',
     )
 
     filterRef.current = filter
     synthRef.current = synth
     sequenceRef.current = sequence
-
-    Tone.Transport.bpm.value = nextPreset.tempo
+    Tone.Transport.bpm.value = scene.tempo
     sequence.start(0)
   }
 
-  const handleInterpretPrompt = async () => {
-    const nextPreset = createPresetFromPrompt(prompt)
-    setPreset(nextPreset)
-    await rebuildSynth(nextPreset)
-    setStatusMessage(
-      `${nextPreset.name} is ready at ${nextPreset.tempo} BPM with a ${nextPreset.accent.toLowerCase()} profile.`,
+  const handlePlay = async () => {
+    await buildSynth()
+    await Promise.all(
+      (['A', 'B'] as DeckId[]).map(async (deckId) => {
+        const audio = deckAudioRef.current[deckId]
+        if (!audio) {
+          return
+        }
+        audio.currentTime = 0
+        try {
+          await audio.play()
+        } catch {
+          setStatus(`Deck ${deckId} could not autoplay. The source may block playback or CORS.`)
+        }
+      }),
     )
+
+    Tone.Transport.start()
+    setIsPlaying(true)
+    setStatus(`Playing ${scene.title}. Script is the source of truth.`)
   }
 
-  const toggleSynth = async () => {
-    const nextPlaying = !synthPlaying
-    if (!synthRef.current || !sequenceRef.current) {
-      await handleInterpretPrompt()
-    }
-
-    await Tone.start()
-
-    if (nextPlaying) {
-      Tone.Transport.start()
-      setStatusMessage(
-        `Synth jam running: ${preset.name}, ${preset.waveform} wave, ${preset.tempo} BPM.`,
-      )
-    } else {
-      Tone.Transport.pause()
-      setStatusMessage('Synth jam paused. Your deck setup remains live.')
-    }
-
-    setSynthPlaying(nextPlaying)
-  }
-
-  const setDeckTrack = (deckId: DeckId, trackId: string) => {
-    setDecks((current) => ({
-      ...current,
-      [deckId]: {
-        ...current[deckId],
-        trackId,
-        currentTime: 0,
-        duration: 0,
-        isPlaying: false,
-      },
-    }))
-  }
-
-  const toggleDeck = async (deckId: DeckId) => {
-    const audio = deckAudioRef.current[deckId]
-    if (!audio) {
-      return
-    }
-
-    if (audio.paused) {
-      await audio.play()
-      setStatusMessage(
-        `Deck ${deckId} is live with ${deckAssignments[deckId]?.title ?? 'your track'}.`,
-      )
-    } else {
+  const handleStop = () => {
+    void Tone.Transport.stop()
+    ;(['A', 'B'] as DeckId[]).forEach((deckId) => {
+      const audio = deckAudioRef.current[deckId]
+      if (!audio) {
+        return
+      }
       audio.pause()
-      setStatusMessage(`Deck ${deckId} paused.`)
-    }
-  }
-
-  const seekDeck = (deckId: DeckId, nextTime: number) => {
-    const audio = deckAudioRef.current[deckId]
-    if (!audio) {
-      return
-    }
-
-    audio.currentTime = nextTime
-    setDecks((current) => ({
-      ...current,
-      [deckId]: {
-        ...current[deckId],
-        currentTime: nextTime,
-      },
-    }))
-  }
-
-  const updateDeckVolume = (deckId: DeckId, nextVolume: number) => {
-    setDecks((current) => ({
-      ...current,
-      [deckId]: {
-        ...current[deckId],
-        volume: nextVolume,
-      },
-    }))
-  }
-
-  const addUrlTrack = () => {
-    if (!urlInput.trim()) {
-      return
-    }
-
-    const nextTrack: Track = {
-      id: `url-${Date.now()}`,
-      title: 'Remote stream',
-      artist: 'Custom URL',
-      src: urlInput.trim(),
-      sourceType: 'url',
-    }
-
-    setTracks((current) => [nextTrack, ...current])
-    setDeckTrack('B', nextTrack.id)
-    setUrlInput('')
-    setStatusMessage('Remote URL added to your library and loaded into Deck B.')
-  }
-
-  const handleFileImport = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
-    if (!file) {
-      return
-    }
-
-    const url = URL.createObjectURL(file)
-    fileUrlsRef.current.push(url)
-
-    const nextTrack: Track = {
-      id: `file-${Date.now()}`,
-      title: file.name.replace(/\.[^.]+$/, ''),
-      artist: 'Local file',
-      src: url,
-      sourceType: 'file',
-    }
-
-    setTracks((current) => [nextTrack, ...current])
-    setDeckTrack('A', nextTrack.id)
-    setStatusMessage(`Imported ${file.name} and dropped it into Deck A.`)
-    event.target.value = ''
+      audio.currentTime = 0
+    })
+    setIsPlaying(false)
+    setStatus(`Stopped ${scene.title}. Edit the code and compile by typing.`)
   }
 
   return (
-    <main className="studio-shell">
-      <section className="studio-panel">
-        <header className="hero-panel">
+    <main className="workbench">
+      <section className="editor-panel panel">
+        <div className="panel-topline">
           <div>
-            <p className="eyebrow">Left-Side Live Build</p>
-            <h1>Music Maker DJ Lab</h1>
-            <p className="hero-copy">
-              Prompt a synth, blend two decks, and shape a software-engineer-built DJ booth
-              with visual energy on top.
-            </p>
+            <p className="eyebrow">Music CAD</p>
+            <h1>{scene.title}</h1>
           </div>
-          <div className="hero-note">
-            <span>Workflow</span>
-            <strong>Keep this app on the left half of the screen.</strong>
-            <p>
-              I can’t move the Codex window directly, but this layout is tuned for a left-docked
-              workspace while we keep iterating live.
-            </p>
+          <div className="transport">
+            <button className="primary" onClick={() => void handlePlay()}>
+              Play Scene
+            </button>
+            <button className="secondary" onClick={handleStop}>
+              Stop
+            </button>
           </div>
-        </header>
+        </div>
 
-        <section className="top-grid">
-          <article className="panel prompt-panel">
-            <div className="panel-header">
-              <div>
-                <p className="eyebrow">Text To Sound</p>
-                <h2>Prompt Synth Engine</h2>
-              </div>
-              <div className="pill">{preset.tempo} BPM</div>
-            </div>
+        <p className="supporting-copy">
+          Less dashboard, more instrument code. Edit the script and the booth recompiles itself.
+        </p>
 
-            <textarea
-              value={prompt}
-              onChange={(event) => setPrompt(event.target.value)}
-              placeholder="Describe the vibe, groove, or mood you want to hear..."
-            />
+        <div className="editor-shell">
+          <pre className="gutter" aria-hidden="true">
+            {lineNumbers(script)}
+          </pre>
+          <textarea
+            className="code-editor"
+            spellCheck={false}
+            value={script}
+            onChange={(event) => setScript(event.target.value)}
+          />
+        </div>
 
-            <div className="action-row">
-              <button className="primary" onClick={() => void handleInterpretPrompt()}>
-                Interpret Prompt
-              </button>
-              <button className="secondary" onClick={() => void toggleSynth()}>
-                {synthPlaying ? 'Pause Jam' : 'Start Jam'}
-              </button>
-            </div>
+        <div className="command-strip">
+          <span>`tempo 128`</span>
+          <span>`synth triangle`</span>
+          <span>`pattern A3 - C4 E4`</span>
+          <span>`deckA demo:midnight`</span>
+          <span>`deckB https://...mp3`</span>
+        </div>
+      </section>
 
-            <div className="preset-card">
-              <div>
-                <span className="mini-label">Mode</span>
-                <strong>{preset.name}</strong>
-              </div>
-              <div>
-                <span className="mini-label">Wave</span>
-                <strong>{preset.waveform}</strong>
-              </div>
-              <div>
-                <span className="mini-label">Accent</span>
-                <strong>{preset.accent}</strong>
-              </div>
-            </div>
-
-            <p className="panel-copy">{preset.description}</p>
-          </article>
-
-          <article className="panel visualizer-panel">
-            <div className="panel-header">
-              <div>
-                <p className="eyebrow">Visual Energy</p>
-                <h2>Stage Visualizer</h2>
-              </div>
-              <div className="pill live">Live</div>
-            </div>
-            <canvas ref={visualizerRef} className="visualizer" />
-            <p className="panel-copy">
-              This first pass reacts to synth motion, deck playback, and crossfader energy so the
-              booth feels alive while we build out deeper audio analysis.
-            </p>
-          </article>
-        </section>
-
-        <section className="decks-grid">
-          {(['A', 'B'] as DeckId[]).map((deckId) => {
-            const deck = decks[deckId]
-            const track = deckAssignments[deckId]
-
-            return (
-              <article key={deckId} className="panel deck-panel">
-                <div className="panel-header">
-                  <div>
-                    <p className="eyebrow">Deck {deckId}</p>
-                    <h2>{track?.title ?? 'Load a track'}</h2>
-                  </div>
-                  <div className="pill">{track?.artist ?? 'No source'}</div>
-                </div>
-
-                <label className="field-label">
-                  Source
-                  <select
-                    value={deck.trackId}
-                    onChange={(event) => setDeckTrack(deckId, event.target.value)}
-                  >
-                    {tracks.map((trackOption) => (
-                      <option key={trackOption.id} value={trackOption.id}>
-                        {trackOption.title} · {trackOption.artist}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <div className="deck-controls">
-                  <button className="primary" onClick={() => void toggleDeck(deckId)}>
-                    {deck.isPlaying ? 'Pause' : 'Play'}
-                  </button>
-                  <div className="time-readout">
-                    {formatTime(deck.currentTime)} / {formatTime(deck.duration)}
-                  </div>
-                </div>
-
-                <label className="field-label">
-                  Scrub
-                  <input
-                    type="range"
-                    min={0}
-                    max={deck.duration || 1}
-                    step={0.1}
-                    value={Math.min(deck.currentTime, deck.duration || 1)}
-                    onChange={(event) => seekDeck(deckId, Number(event.target.value))}
-                  />
-                </label>
-
-                <label className="field-label">
-                  Deck Volume
-                  <input
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.01}
-                    value={deck.volume}
-                    onChange={(event) =>
-                      updateDeckVolume(deckId, Number(event.target.value))
-                    }
-                  />
-                </label>
-
-                <div className="deck-badges">
-                  <span>{track?.sourceType.toUpperCase() ?? 'SOURCE'}</span>
-                  <span>{deck.isPlaying ? 'PLAYING' : 'CUE'}</span>
-                </div>
-              </article>
-            )
-          })}
-        </section>
-
-        <section className="panel mixer-panel">
-          <div className="panel-header">
+      <section className="preview-panel">
+        <article className="panel scene-panel">
+          <div className="panel-topline compact">
             <div>
-              <p className="eyebrow">Mixer</p>
-              <h2>Crossfader And Library</h2>
+              <p className="eyebrow">Compiled Scene</p>
+              <h2>Live Output</h2>
             </div>
-            <div className="pill">
-              A {Math.round(clamp((100 - crossfader) / 50, 0, 1) * 100)}% · B{' '}
-              {Math.round(clamp(crossfader / 50, 0, 1) * 100)}%
+            <div className={`status-pill ${isPlaying ? 'live' : ''}`}>
+              {isPlaying ? 'Live' : 'Idle'}
             </div>
           </div>
 
-          <label className="field-label">
-            Crossfader
-            <input
-              type="range"
-              min={0}
-              max={100}
-              value={crossfader}
-              onChange={(event) => setCrossfader(Number(event.target.value))}
-            />
-          </label>
+          <p className="notes">{scene.notes}</p>
 
-          <div className="library-tools">
-            <label className="field-label">
-              Add Remote Audio URL
-              <div className="inline-input">
-                <input
-                  type="url"
-                  value={urlInput}
-                  onChange={(event) => setUrlInput(event.target.value)}
-                  placeholder="https://example.com/track.mp3"
-                />
-                <button className="secondary" onClick={addUrlTrack}>
-                  Load URL
-                </button>
-              </div>
-            </label>
-
-            <label className="field-label">
-              Import Local Audio
-              <input type="file" accept="audio/*" onChange={handleFileImport} />
-            </label>
+          <div className="digest-row">
+            {sceneDigest.map((entry) => (
+              <span key={entry}>{entry}</span>
+            ))}
           </div>
 
-          <div className="track-list">
-            {tracks.map((track) => (
-              <div key={track.id} className="track-row">
-                <div>
-                  <strong>{track.title}</strong>
-                  <p>
-                    {track.artist} · {track.sourceType}
-                  </p>
-                </div>
-                <div className="track-actions">
-                  <button className="secondary" onClick={() => setDeckTrack('A', track.id)}>
-                    To A
-                  </button>
-                  <button className="secondary" onClick={() => setDeckTrack('B', track.id)}>
-                    To B
-                  </button>
-                </div>
+          <canvas ref={visualizerRef} className="visualizer" />
+
+          <div className="scene-grid">
+            <div className="scene-card">
+              <span className="mini-label">Pattern</span>
+              <strong>{scene.pattern.map((step) => step ?? '·').join(' ')}</strong>
+            </div>
+            <div className="scene-card">
+              <span className="mini-label">Deck A</span>
+              <strong>{scene.deckA.title}</strong>
+              <p>{scene.deckA.artist}</p>
+            </div>
+            <div className="scene-card">
+              <span className="mini-label">Deck B</span>
+              <strong>{scene.deckB.title}</strong>
+              <p>{scene.deckB.artist}</p>
+            </div>
+            <div className="scene-card">
+              <span className="mini-label">Mixer</span>
+              <strong>
+                {Math.round(clamp((100 - scene.crossfader) / 50, 0, 1) * 100)} /{' '}
+                {Math.round(clamp(scene.crossfader / 50, 0, 1) * 100)}
+              </strong>
+              <p>A/B blend</p>
+            </div>
+          </div>
+        </article>
+
+        <article className="panel side-panel">
+          <div className="panel-topline compact">
+            <div>
+              <p className="eyebrow">Structure</p>
+              <h2>Program Notes</h2>
+            </div>
+            <div className="status-pill">{formatTime(Tone.Transport.seconds)}</div>
+          </div>
+
+          <div className="sections-list">
+            {scene.sections.map((section, index) => (
+              <div key={`${section}-${index}`} className="section-row">
+                <span>{String(index + 1).padStart(2, '0')}</span>
+                <strong>{section}</strong>
               </div>
             ))}
           </div>
-        </section>
 
-        <section className="bottom-grid">
-          <article className="panel note-panel">
-            <p className="eyebrow">Reality Check</p>
-            <h2>Popular Music Integrations</h2>
-            <p className="panel-copy">
-              Subscription services like Amazon Music usually do not expose a browser API that lets
-              a custom app decode and remix your private stream directly. The buildable route is:
-              local files, direct audio URLs, open stems, licensed partner SDKs, or embeds.
+          <div className="help-block">
+            <p className="mini-label">Mini DSL</p>
+            <p>
+              Commands supported right now: `title`, `notes`, `tempo`, `synth`, `pattern`,
+              `filter`, `release`, `mix`, `deckA`, `deckB`, `visuals`, `section`.
             </p>
-          </article>
-
-          <article className="panel status-panel">
-            <p className="eyebrow">Booth Status</p>
-            <h2>Live Notes</h2>
-            <p className="panel-copy">{statusMessage}</p>
-          </article>
-        </section>
+            <p>{status}</p>
+          </div>
+        </article>
       </section>
     </main>
   )
