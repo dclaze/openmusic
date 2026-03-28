@@ -158,8 +158,6 @@
 .editor-shell {
   margin-top: 18px;
   min-height: 70vh;
-  display: grid;
-  grid-template-columns: 64px minmax(0, 1fr);
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 24px;
   overflow: hidden;
@@ -168,31 +166,92 @@
     rgba(4, 7, 15, 0.96);
 }
 
-.gutter,
-.code-editor {
-  margin: 0;
-  padding: 18px 18px 18px 0;
+.line-editor {
+  padding: 14px 10px 14px 0;
+}
+
+.editor-line {
+  display: grid;
+  grid-template-columns: 48px 120px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+}
+
+.editor-line-blank {
+  grid-template-columns: 48px minmax(0, 1fr);
+}
+
+.line-number,
+.command-input,
+.value-input,
+.comment-token,
+.blank-line-button,
+.value-select {
   font:
     500 0.98rem/1.72 'IBM Plex Mono',
     'SFMono-Regular',
     monospace;
-  white-space: pre;
 }
 
-.gutter {
+.line-number {
   padding-left: 16px;
   text-align: right;
   color: rgba(255, 255, 255, 0.28);
-  background: rgba(255, 255, 255, 0.02);
   user-select: none;
 }
 
-.code-editor {
+.comment-token {
+  color: rgba(255, 255, 255, 0.42);
+}
+
+.command-input,
+.value-input,
+.value-select,
+.blank-line-button {
   border: 0;
-  resize: none;
   color: #fff1de;
   background: transparent;
   outline: none;
+  padding: 6px 0;
+}
+
+.command-input {
+  color: var(--accent-b);
+}
+
+.value-picker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 42px;
+  gap: 8px;
+  align-items: center;
+}
+
+.value-select {
+  appearance: none;
+  color: rgba(255, 255, 255, 0.68);
+  text-align: center;
+  cursor: pointer;
+}
+
+.command-input:hover,
+.value-input:hover,
+.value-select:hover,
+.command-input:focus,
+.value-input:focus,
+.value-select:focus {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.blank-line-button {
+  width: 34px;
+  color: rgba(255, 255, 255, 0.34);
+  cursor: pointer;
+  text-align: left;
+}
+
+.blank-line-button:hover {
+  color: var(--accent-a);
 }
 
 .command-strip,
