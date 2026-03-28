@@ -202,6 +202,47 @@
     rgba(4, 7, 15, 0.96);
 }
 
+.editor-progress-rail {
+  position: absolute;
+  left: 8px;
+  top: 18px;
+  bottom: 18px;
+  width: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  z-index: 2;
+  overflow: hidden;
+}
+
+.editor-progress-fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  border-radius: inherit;
+  background: linear-gradient(180deg, var(--accent-c), var(--accent-a), var(--accent-b));
+  opacity: 0.72;
+}
+
+.editor-progress-marker {
+  position: absolute;
+  left: -4px;
+  width: 16px;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.42);
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.22);
+}
+
+.editor-progress-marker.score {
+  background: color-mix(in srgb, var(--accent-b) 82%, white);
+}
+
+.editor-progress-marker.scene {
+  background: color-mix(in srgb, var(--accent-a) 82%, white);
+  height: 4px;
+}
+
 .text-box {
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 24px;
@@ -239,6 +280,30 @@
   text-align: right;
 }
 
+.nested-path {
+  margin-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.path-chip {
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(255, 240, 222, 0.62);
+  font:
+    500 0.76rem/1.2 'IBM Plex Mono',
+    'SFMono-Regular',
+    monospace;
+  text-transform: lowercase;
+}
+
+.path-chip.active {
+  background: color-mix(in srgb, var(--accent-a) 18%, rgba(255, 255, 255, 0.06));
+  color: #fff5e7;
+}
+
 .editor-canvas,
 .code-mirror,
 .code-textarea,
@@ -264,7 +329,7 @@
 .code-mirror,
 .code-textarea {
   margin: 0;
-  padding: 18px 20px;
+  padding: 18px 20px 18px 30px;
   width: 100%;
   min-height: 70vh;
   box-sizing: border-box;

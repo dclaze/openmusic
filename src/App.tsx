@@ -127,30 +127,37 @@ const demoTracks: Record<string, Track> = {
 
 const defaultScript = `score(neon_rooftop) {
   title("Neon Rooftop")
-  notes("OpenSCAD for music: edit the scene, then perform it.")
+  notes("Late-night rooftop house cut that starts intimate, gathers pressure, then opens into a bright chorus.")
 
   tempo(124)
-  synth(sawtooth, morph:0.35, bend:0.12)
-  pattern("A3 - C4 E4 G4 - E4 C4")
-  filter(980)
-  release(0.32)
-  mix(58)
+  synth(sawtooth, morph:0.41, bend:0.14)
+  pattern("A3 - C4 E4 G4 - E4 C5 E4")
+  filter(920)
+  release(0.28)
+  mix(42)
 
   deckA(demo:midnight)
-  deckB(demo:skyline)
+  deckB(demo:bloom)
 
-  visuals(prism)
+  visuals(prism bloom mist)
   section(intro)
+  section(verse)
+  section(pre_chorus)
+  section(chorus)
   section(drop)
   section(breakdown)
+  section(final_chorus)
 }
 
 story("Neon Rooftop Arc") {
   use(neon_rooftop)
   scene(intro, 8, ember_walk)
-  scene(lift, 8, widening_sky)
-  scene(drop, 16, ignition)
+  scene(verse_a, 8, pulse_gather)
+  scene(pre_chorus, 8, widening_sky)
+  scene(chorus, 16, ignition)
+  scene(verse_b, 8, pulse_gather)
   scene(breakdown, 8, machine_dream)
+  scene(final_chorus, 16, horizon_bloom)
 }`
 
 const defaultPhysicsScript = `synthPhysics() {
@@ -386,6 +393,106 @@ const parseProjectScript = (script: string): ProjectModel => {
           ],
     },
   }
+}
+
+const getStoryTimeline = (story: ProjectModel['story']) => {
+  const timeline: Array<StoryScene & { start: number; end: number }> = []
+  let cursor = 0
+  story.scenes.forEach((storyScene) => {
+    timeline.push({ ...storyScene, start: cursor, end: cursor + storyScene.bars })
+    cursor += storyScene.bars
+  })
+  return timeline
+}
+
+const getActiveStoryState = (story: ProjectModel['story'], transportBars: number) => {
+  const timeline = getStoryTimeline(story)
+  const activeScene = timeline.find((entry) => transportBars >= entry.start && transportBars < entry.end)
+    ?? timeline.at(-1)
+    ?? { id: 'intro', label: 'intro', bars: 8, tone: 'ember_walk', start: 0, end: 8 }
+  const totalBars = Math.max(timeline.at(-1)?.end ?? activeScene.end, 1)
+  const localBar = clamp(transportBars - activeScene.start, 0, Math.max(activeScene.bars - 1, 0))
+  const sceneProgress = activeScene.bars > 1 ? localBar / (activeScene.bars - 1) : 1
+  const songProgress = clamp(transportBars / totalBars, 0, 1)
+  return { timeline, activeScene, totalBars, localBar, sceneProgress, songProgress }
+}
+
+const rotatePattern = (pattern: Array<string | null>, shift: number) => {
+  if (!pattern.length) {
+    return pattern
+  }
+
+  const normalizedShift = ((shift % pattern.length) + pattern.length) % pattern.length
+  return pattern.map((_, index) => pattern[(index - normalizedShift + pattern.length) % pattern.length] ?? null)
+}
+
+const liftPattern = (pattern: Array<string | null>, amount: number) =>
+  pattern.map((step) => {
+    if (!step) {
+      return step
+    }
+
+    const match = step.match(/^([A-G]#?)(\d)$/)
+    if (!match) {
+      return step
+    }
+
+    const octave = clamp(Number(match[2]) + amount, 1, 7)
+    return `${match[1]}${octave}`
+  })
+
+const deriveSceneForStory = (
+  baseScene: Scene,
+  activeScene: StoryScene & { start: number; end: number },
+  sceneProgress: number,
+) => {
+  const nextScene: Scene = {
+    ...baseScene,
+    pattern: [...baseScene.pattern],
+    sections: [...baseScene.sections],
+  }
+
+  const label = activeScene.label.toLowerCase()
+  const tone = activeScene.tone.toLowerCase()
+
+  if (label.includes('intro')) {
+    nextScene.filter = clamp(baseScene.filter * 0.78, 180, 2400)
+    nextScene.release = clamp(baseScene.release * 0.9, 0.08, 1.8)
+    nextScene.crossfader = 22
+    nextScene.pattern = baseScene.pattern.map((step, index) => (index % 2 === 0 ? step : null))
+    nextScene.visuals = `${baseScene.visuals} haze`
+  } else if (label.includes('verse')) {
+    nextScene.filter = clamp(baseScene.filter + sceneProgress * 120, 180, 2400)
+    nextScene.crossfader = 34
+    nextScene.pattern = rotatePattern(baseScene.pattern, label.includes('b') ? 1 : 0)
+  } else if (label.includes('pre')) {
+    nextScene.filter = clamp(baseScene.filter + 260 + sceneProgress * 140, 180, 2400)
+    nextScene.release = clamp(baseScene.release + 0.08, 0.08, 1.8)
+    nextScene.synthMorph = clamp(baseScene.synthMorph + 0.14, 0, 1)
+    nextScene.crossfader = 48
+    nextScene.visuals = `${baseScene.visuals} tunnel`
+  } else if (label.includes('chorus')) {
+    nextScene.filter = clamp(baseScene.filter + 520, 180, 2400)
+    nextScene.release = clamp(baseScene.release + 0.18, 0.08, 1.8)
+    nextScene.synthMorph = clamp(baseScene.synthMorph + 0.24, 0, 1)
+    nextScene.synthBend = clamp(baseScene.synthBend - 0.08, -1, 1)
+    nextScene.crossfader = tone.includes('horizon') ? 62 : 56
+    nextScene.pattern = liftPattern(
+      baseScene.pattern.map((step, index) => (step ?? (index % 4 === 1 ? 'E4' : null))),
+      tone.includes('horizon') ? 1 : 0,
+    )
+    nextScene.visuals = `${baseScene.visuals} laser`
+  } else if (label.includes('breakdown') || tone.includes('machine')) {
+    nextScene.filter = clamp(baseScene.filter * 0.66, 180, 2400)
+    nextScene.release = clamp(baseScene.release + 0.22, 0.08, 1.8)
+    nextScene.crossfader = 72
+    nextScene.pattern = baseScene.pattern.map((step, index) => (index % 3 === 0 ? step : null))
+    nextScene.synth = 'triangle'
+    nextScene.visuals = `${baseScene.visuals} mist`
+  }
+
+  nextScene.notes = `${baseScene.notes} Now in ${activeScene.label}.`
+  return nextScene
 }
 
 const parseNamedArgs = (value: string) => {
@@ -1181,26 +1288,37 @@ function App() {
   const engineReadyRef = useRef(false)
 
   const project = useMemo(() => parseProjectScript(script), [script])
-  const scene = project.scene
+  const baseScene = project.scene
   const physics = useMemo(() => parsePhysicsScript(physicsScript), [physicsScript])
   const story = project.story
+  const storyState = useMemo(() => getActiveStoryState(story, transportBars), [story, transportBars])
+  const scene = useMemo(
+    () => deriveSceneForStory(baseScene, storyState.activeScene, storyState.sceneProgress),
+    [baseScene, storyState],
+  )
   const analysis = useMemo(() => analyzeScene(scene), [scene])
   const matchingBraces = useMemo(() => findBracePair(script, cursorPosition), [cursorPosition, script])
+  const editorProgress = useMemo(() => {
+    const lines = script.split('\n')
+    const totalLines = Math.max(lines.length - 1, 1)
+    const scoreLineIndex = lines.findIndex((line) => line.trim().startsWith(`score(${project.scoreName})`))
+    const activeSceneLineIndex = lines.findIndex((line) => {
+      const trimmed = line.trim()
+      return trimmed.startsWith(`scene(${storyState.activeScene.label},`) || trimmed.startsWith(`scene(${storyState.activeScene.id},`)
+    })
+
+    return {
+      scoreTop: scoreLineIndex >= 0 ? scoreLineIndex / totalLines : 0,
+      sceneTop: activeSceneLineIndex >= 0 ? activeSceneLineIndex / totalLines : 0.5,
+      songProgress: storyState.songProgress,
+    }
+  }, [project.scoreName, script, storyState])
   const highlightedPhysics = useMemo(
     () => physicsScript.split('\n').map((line, index) => renderDefinitionLine(line, index)),
     [physicsScript],
   )
   const highlightedCode = useMemo(() => {
-    const cumulative: Array<{ id: string; start: number; end: number }> = []
-    let cursor = 0
-    story.scenes.forEach((storyScene) => {
-      cumulative.push({ id: storyScene.id, start: cursor, end: cursor + storyScene.bars })
-      cursor += storyScene.bars
-    })
-    const activeStorySceneId =
-      cumulative.find((entry) => transportBars >= entry.start && transportBars < entry.end)?.id ??
-      story.scenes.at(-1)?.id ??
-      null
+    const activeStorySceneId = storyState.activeScene.id
     let lineStart = 0
     return script.split('\n').map((line, index) => {
       const rendered = renderCodeLine(
@@ -1214,7 +1332,7 @@ function App() {
       lineStart += line.length + 1
       return rendered
     })
-  }, [currentPatternStep, matchingBraces, script, story, transportBars])
+  }, [currentPatternStep, matchingBraces, script, storyState.activeScene.id])
   const sceneRef = useRef(scene)
   const activeInfo = activeCommand ? commandInfo[activeCommand] : null
   const completionContext = useMemo(() => {
@@ -1238,22 +1356,7 @@ function App() {
     return options.filter((option) => option.value.toLowerCase().includes(query))
   }, [completionContext])
   const storyCopy = useMemo(() => {
-    const totalBars = Math.max(
-      story.scenes.reduce((sum, storyScene) => sum + storyScene.bars, 0),
-      1,
-    )
-    let accumulated = 0
-    let activeScene = story.scenes[0]
-    let localBar = transportBars
-
-    story.scenes.forEach((storyScene) => {
-      if (transportBars >= accumulated && transportBars < accumulated + storyScene.bars) {
-        activeScene = storyScene
-        localBar = transportBars - accumulated
-      }
-      accumulated += storyScene.bars
-    })
-
+    const { totalBars, activeScene, localBar } = storyState
     const chapter = `${story.title} · ${activeScene?.label ?? scene.title}`
     const line =
       activeScene?.tone === 'ignition'
@@ -1267,7 +1370,7 @@ function App() {
     const prompt = `Scene ${activeScene?.label ?? scene.title} · bar ${localBar + 1} of ${activeScene?.bars ?? 1} · journey ${Math.min(transportBars + 1, totalBars)}/${totalBars}`
 
     return { chapter, line, prompt, activeScene, totalBars, localBar }
-  }, [scene.title, story, transportBars])
+  }, [scene.title, story, storyState, transportBars])
 
   const storyChoices = useMemo<StoryChoice[]>(() => {
     return [
@@ -1840,7 +1943,26 @@ function App() {
             <p>{`use(${project.scoreName})`}</p>
             <span>{storyCopy.prompt}</span>
           </div>
+          <div className="nested-path" aria-hidden="true">
+            <span className="path-chip active">{`story(${story.title})`}</span>
+            <span className="path-chip">{`use(${project.scoreName})`}</span>
+            <span className="path-chip active">{storyState.activeScene.label}</span>
+          </div>
           <div ref={editorShellRef} className="editor-shell">
+            <div className="editor-progress-rail" aria-hidden="true">
+              <span
+                className="editor-progress-fill"
+                style={{ height: `${editorProgress.songProgress * 100}%` }}
+              />
+              <span
+                className="editor-progress-marker score"
+                style={{ top: `${editorProgress.scoreTop * 100}%` }}
+              />
+              <span
+                className="editor-progress-marker scene"
+                style={{ top: `${editorProgress.sceneTop * 100}%` }}
+              />
+            </div>
             <div className="editor-canvas">
               <pre ref={mirrorRef} className="code-mirror" aria-hidden="true">
                 {highlightedCode}
