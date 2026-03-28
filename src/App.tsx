@@ -2533,6 +2533,9 @@ function App() {
     blockId: string,
     setCollapsed: (updater: (current: Set<string>) => Set<string>) => void,
   ) => {
+    editorRef.current?.blur()
+    physicsEditorRef.current?.blur()
+    setEditorFocused(false)
     setCollapsed((current) => {
       const next = new Set(current)
       if (next.has(blockId)) {
