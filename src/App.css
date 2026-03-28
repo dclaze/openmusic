@@ -149,9 +149,9 @@
 
 .editor-line {
   display: grid;
-  grid-template-columns: 48px 120px minmax(0, 1fr);
+  grid-template-columns: 48px 140px max-content minmax(0, 1fr) max-content;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
   min-height: 38px;
   border-radius: 14px;
 }
@@ -164,7 +164,8 @@
 .command-input,
 .value-input,
 .comment-token,
-.blank-line-button {
+.blank-line-button,
+.syntax-token {
   font:
     500 0.98rem/1.72 'IBM Plex Mono',
     'SFMono-Regular',
@@ -182,6 +183,10 @@
   color: rgba(255, 255, 255, 0.42);
 }
 
+.syntax-token {
+  color: rgba(255, 255, 255, 0.44);
+}
+
 .command-input,
 .value-input,
 .blank-line-button {
@@ -197,7 +202,14 @@
 }
 
 .value-picker {
-  display: block;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  gap: 2px;
+}
+
+.value-input {
+  width: 100%;
 }
 
 .command-input:hover,
@@ -225,7 +237,7 @@
 
 .line-help {
   margin-left: 58px;
-  padding: 0 0 2px 120px;
+  padding: 0 0 2px 146px;
   display: grid;
   gap: 6px;
   max-width: 640px;

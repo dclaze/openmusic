@@ -90,23 +90,23 @@ const demoTracks: Record<string, Track> = {
   },
 }
 
-const defaultScript = `title Neon Rooftop
-notes OpenSCAD for music: edit the scene, then perform it.
+const defaultScript = `title("Neon Rooftop")
+notes("OpenSCAD for music: edit the scene, then perform it.")
 
-tempo 124
-synth sawtooth
-pattern A3 - C4 E4 G4 - E4 C4
-filter 980
-release 0.32
-mix 58
+tempo(124)
+synth(sawtooth)
+pattern("A3 - C4 E4 G4 - E4 C4")
+filter(980)
+release(0.32)
+mix(58)
 
-deckA demo:midnight
-deckB demo:skyline
+deckA(demo:midnight)
+deckB(demo:skyline)
 
-visuals prism
-section intro
-section drop
-section breakdown`
+visuals(prism)
+section(intro)
+section(drop)
+section(breakdown)`
 
 const fallbackScene: Scene = {
   title: 'Untitled Scene',
@@ -144,6 +144,36 @@ const parseTrackValue = (value: string, fallback: Track): Track => {
   return fallback
 }
 
+const normalizeArgument = (value: string) => {
+  const trimmed = value.trim()
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    return trimmed.slice(1, -1)
+  }
+
+  return trimmed
+}
+
+const parseCallLine = (rawLine: string) => {
+  const trimmed = rawLine.trim()
+  const match = trimmed.match(/^([A-Za-z][\w]*)\((.*)\)$/)
+
+  if (match) {
+    return {
+      command: match[1],
+      value: normalizeArgument(match[2]),
+    }
+  }
+
+  const [command = '', ...restParts] = trimmed.split(/\s+/)
+  return {
+    command,
+    value: restParts.join(' ').trim(),
+  }
+}
+
 const parseScript = (script: string): Scene => {
   const scene: Scene = { ...fallbackScene }
   const sections: string[] = []
@@ -154,8 +184,7 @@ const parseScript = (script: string): Scene => {
       return
     }
 
-    const [command, ...restParts] = line.split(/\s+/)
-    const rest = restParts.join(' ').trim()
+    const { command, value: rest } = parseCallLine(line)
 
     switch (command) {
       case 'title':
@@ -323,8 +352,7 @@ const parseScriptLines = (script: string): ScriptLine[] =>
       return { raw, command: '//', value: trimmed.slice(2).trim(), kind: 'comment' as const }
     }
 
-    const [command = '', ...restParts] = raw.split(/\s+/)
-    const value = restParts.join(' ').trim()
+    const { command = '', value } = parseCallLine(raw)
 
     if (knownCommands.has(command)) {
       return { raw, command, value, kind: 'known' as const }
@@ -342,7 +370,13 @@ const rebuildScriptLine = (line: ScriptLine) => {
     return `// ${line.value}`.trimEnd()
   }
 
-  return line.value ? `${line.command} ${line.value}` : line.command
+  const needsQuotes =
+    line.command === 'title' ||
+    line.command === 'notes' ||
+    line.command === 'pattern'
+  const value = needsQuotes ? `"${line.value}"` : line.value
+
+  return line.command ? `${line.command}(${value})` : line.value
 }
 
 const getCommandOptions = (command: string): string[] =>
@@ -850,6 +884,10 @@ function App() {
               const datalistId = commandOptions.length
                 ? `line-options-${index}-${line.command}`
                 : undefined
+              const needsQuotes =
+                line.command === 'title' ||
+                line.command === 'notes' ||
+                line.command === 'pattern'
 
               return (
                 <div key={`line-${index}`} className="editor-row">
@@ -876,8 +914,10 @@ function App() {
                         })
                       }}
                     />
+                    <span className="syntax-token">(</span>
                     {commandOptions.length > 0 ? (
                       <div className="value-picker">
+                        {needsQuotes ? <span className="syntax-token">"</span> : null}
                         <input
                           className="value-input"
                           value={line.value}
@@ -899,24 +939,30 @@ function App() {
                             <option key={option} value={option} />
                           ))}
                         </datalist>
+                        {needsQuotes ? <span className="syntax-token">"</span> : null}
                       </div>
                     ) : (
-                      <input
-                        className="value-input"
-                        value={line.value}
-                        onFocus={() => setActiveLine(index)}
-                        onKeyDown={(event) => {
-                          ensurePlayback()
-                          if (event.key === 'Enter') {
-                            event.preventDefault()
-                            insertBlankLine(index)
+                      <div className="value-picker">
+                        {needsQuotes ? <span className="syntax-token">"</span> : null}
+                        <input
+                          className="value-input"
+                          value={line.value}
+                          onFocus={() => setActiveLine(index)}
+                          onKeyDown={(event) => {
+                            ensurePlayback()
+                            if (event.key === 'Enter') {
+                              event.preventDefault()
+                              insertBlankLine(index)
+                            }
+                          }}
+                          onChange={(event) =>
+                            updateLine(index, { ...line, value: event.target.value })
                           }
-                        }}
-                        onChange={(event) =>
-                          updateLine(index, { ...line, value: event.target.value })
-                        }
-                      />
+                        />
+                        {needsQuotes ? <span className="syntax-token">"</span> : null}
+                      </div>
                     )}
+                    <span className="syntax-token">)</span>
                   </div>
                   {info && activeLine === index ? (
                     <div className="line-help">
