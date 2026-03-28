@@ -465,6 +465,71 @@ const renderCodeLine = (rawLine: string, index: number) => {
   )
 }
 
+const FunctionViz = ({
+  command,
+  scene,
+}: {
+  command: string
+  scene: Scene
+}) => {
+  if (command === 'pattern') {
+    return (
+      <div className="function-viz pattern-viz" aria-hidden="true">
+        {scene.pattern.map((step, index) => (
+          <span
+            key={`${step ?? 'rest'}-${index}`}
+            className={step ? 'viz-step-on' : 'viz-step-off'}
+            style={{ height: `${step ? 34 + (index % 3) * 10 : 12}px` }}
+          />
+        ))}
+      </div>
+    )
+  }
+
+  if (command === 'filter') {
+    return (
+      <div className="function-viz filter-viz" aria-hidden="true">
+        <div className="filter-band" />
+        <div
+          className="filter-marker"
+          style={{ left: `${((scene.filter - 180) / (2400 - 180)) * 100}%` }}
+        />
+      </div>
+    )
+  }
+
+  if (command === 'release') {
+    return (
+      <div className="function-viz release-viz" aria-hidden="true">
+        <div className="release-hit" />
+        <div
+          className="release-tail"
+          style={{ width: `${20 + (scene.release / 1.8) * 80}%` }}
+        />
+      </div>
+    )
+  }
+
+  if (command === 'mix') {
+    return (
+      <div className="function-viz mix-viz" aria-hidden="true">
+        <div style={{ width: `${100 - scene.crossfader}%` }}>A</div>
+        <div style={{ width: `${scene.crossfader}%` }}>B</div>
+      </div>
+    )
+  }
+
+  if (command === 'synth') {
+    return (
+      <div className="function-viz synth-viz" aria-hidden="true">
+        <span className={`wave wave-${scene.synth}`}></span>
+      </div>
+    )
+  }
+
+  return null
+}
+
 const inferMood = (scene: Scene): Mood => {
   if (scene.tempo >= 126 || scene.visuals.includes('laser')) {
     return 'euphoric'
@@ -602,6 +667,7 @@ function App() {
   const [isPlaying, setIsPlaying] = useState(false)
   const [activeCommand, setActiveCommand] = useState('tempo')
   const [completionIndex, setCompletionIndex] = useState(0)
+  const [completionPinned, setCompletionPinned] = useState(false)
 
   const visualizerRef = useRef<HTMLCanvasElement | null>(null)
   const editorRef = useRef<HTMLTextAreaElement | null>(null)
@@ -715,6 +781,10 @@ function App() {
   useEffect(() => {
     setCompletionIndex(0)
   }, [completionContext?.command, completionContext?.query])
+
+  useEffect(() => {
+    setCompletionPinned(false)
+  }, [activeCommand])
 
   useEffect(() => {
     return () => {
@@ -985,6 +1055,10 @@ function App() {
     })
   }
 
+  const showCompletionMenu = Boolean(
+    completionContext && completionOptions.length > 0 && (completionPinned || completionContext),
+  )
+
   return (
     <main className={`workbench mood-${analysis.mood}`}>
       <section className="editor-panel panel">
@@ -1052,12 +1126,26 @@ function App() {
               }}
             />
           </div>
+          {activeInfo?.options?.length ? (
+            <button
+              className="inline-dropdown-trigger"
+              aria-label={`Show ${activeCommand} options`}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
+                setCompletionPinned((current) => !current)
+                editorRef.current?.focus()
+              }}
+            >
+              ▾
+            </button>
+          ) : null}
+          {activeCommand ? <FunctionViz command={activeCommand} scene={scene} /> : null}
         </div>
-        {completionContext && completionOptions.length > 0 ? (
+        {showCompletionMenu ? (
           <div className="completion-panel">
             {completionOptions.map((option, index) => (
               <button
-                key={`${completionContext.command}-${option.value}`}
+                key={`${completionContext?.command ?? 'completion'}-${option.value}`}
                 className={`completion-item ${index === completionIndex ? 'active' : ''}`}
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => applyCompletion(option.value)}
